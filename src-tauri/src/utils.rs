@@ -287,9 +287,66 @@ fn acquire_lock(lock: &'static Lazy<Mutex<()>>) -> Result<MutexGuard<'static, ()
     Ok(lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
 }
 
-/// 获取配置文件写锁，防止并发写入
-pub fn lock_config() -> Result<MutexGuard<'static, ()>, String> {
-    acquire_lock(&CONFIG_LOCK)
+/// 配置写锁的锁文件名；与注册表同目录，随应用数据清理。
+#[cfg(not(test))]
+const CONFIG_LOCK_FILE_NAME: &str = "config.lock";
+
+/// 配置写锁 guard：先持有进程内互斥锁，再持有进程间文件锁。
+///
+/// 两者顺序固定，避免桌面应用与 CLI 之间出现加锁顺序反转。
+pub struct ConfigLockGuard {
+    _process: MutexGuard<'static, ()>,
+    /// 单元测试并行改动进程级环境变量，锁文件路径会随 override 漂移，
+    /// 因此 `cfg(test)` 下不持有文件锁；跨进程语义由集成测试覆盖。
+    #[cfg(not(test))]
+    file: fs::File,
+}
+
+impl Drop for ConfigLockGuard {
+    fn drop(&mut self) {
+        // 显式解锁，语义比依赖句柄关闭更清晰；失败时进程退出也会释放文件锁
+        #[cfg(not(test))]
+        {
+            let _ = self.file.unlock();
+        }
+    }
+}
+
+/// 获取配置文件写锁，防止进程内与跨进程并发写入。
+///
+/// 桌面应用与 `code-manager-cli` 是两个进程，仅靠进程内 `Mutex` 挡不住
+/// read-modify-write 互相覆盖，因此额外对应用数据目录下的锁文件加独占锁。
+pub fn lock_config() -> Result<ConfigLockGuard, String> {
+    let process_guard = acquire_lock(&CONFIG_LOCK)?;
+
+    #[cfg(test)]
+    {
+        Ok(ConfigLockGuard {
+            _process: process_guard,
+        })
+    }
+
+    #[cfg(not(test))]
+    {
+        let lock_path = get_app_data_dir_strict()?.join(CONFIG_LOCK_FILE_NAME);
+        if let Some(parent) = lock_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("创建配置锁目录失败 {:?}: {}", parent, error))?;
+        }
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|error| format!("打开配置锁文件失败 {:?}: {}", lock_path, error))?;
+        file.lock()
+            .map_err(|error| format!("获取配置写锁失败 {:?}: {}", lock_path, error))?;
+        Ok(ConfigLockGuard {
+            _process: process_guard,
+            file,
+        })
+    }
 }
 
 /// 获取记忆文件写锁，防止并发写入

@@ -1824,7 +1824,7 @@ mod schema_tests {
 
     struct TestEnv {
         _guard: MutexGuard<'static, ()>,
-        _config_guard: MutexGuard<'static, ()>,
+        _config_guard: crate::utils::ConfigLockGuard,
         root: PathBuf,
         previous_home: Option<String>,
         previous_app_data: Option<String>,
