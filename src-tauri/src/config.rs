@@ -3906,6 +3906,35 @@ mod tests {
     }
 
     #[test]
+    fn validate_settings_document_accepts_prompt_cache_ttl_fields() {
+        let settings = serde_json::json!({
+            "promptCacheTtl": "1h",
+            "subagentPromptCacheTtl": "5m",
+            "env": {
+                "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h",
+                "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": "5m"
+            }
+        });
+
+        assert!(validate_settings_document(&settings).is_ok());
+    }
+
+    #[test]
+    fn validate_settings_document_rejects_invalid_prompt_cache_ttl() {
+        let error = validate_settings_document(&serde_json::json!({
+            "promptCacheTtl": "30m"
+        }))
+        .unwrap_err();
+        assert!(error.contains("settings.promptCacheTtl"));
+
+        let error = validate_settings_document(&serde_json::json!({
+            "env": { "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": "2h" }
+        }))
+        .unwrap_err();
+        assert!(error.contains("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"));
+    }
+
+    #[test]
     fn validate_settings_document_accepts_permission_rules() {
         let settings = serde_json::json!({
             "permissions": {

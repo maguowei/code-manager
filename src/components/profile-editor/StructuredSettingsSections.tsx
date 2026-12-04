@@ -31,6 +31,7 @@ import PermissionsEditor, {
   PermissionDefaultModeSelect,
   setPermissionsDefaultMode,
 } from "./PermissionsEditor";
+import PromptCacheTtlField, { type PromptCacheTtlChange } from "./PromptCacheTtlField";
 import SandboxEditor, { SandboxSwitchControl, setSandboxEnabled } from "./SandboxEditor";
 import SettingsSectionModePanel, { type SectionJsonEditorState } from "./SettingsSectionModePanel";
 import StatusLineEditor from "./StatusLineEditor";
@@ -108,6 +109,9 @@ interface StructuredSettingsSectionsProps {
     totalCount: number;
   };
   scalarFieldRows: SettingsFieldDefinition[][];
+  /** Prompt Cache TTL 两个桶的字段定义；存在时在行为分区渲染统一 / 分别配置控件 */
+  promptCacheTtlFields?: { main: SettingsFieldDefinition; subagent: SettingsFieldDefinition };
+  onPromptCacheTtlChange?: (change: PromptCacheTtlChange) => void;
   /** 当前供应商的候选模型 ID 列表,供模型字段下拉选择 */
   modelSuggestions: readonly string[];
   behaviorToggleFieldRows: SettingsFieldDefinition[][];
@@ -158,6 +162,8 @@ function StructuredSettingsSections({
   sandboxPresentation,
   enabledPluginsSummary,
   scalarFieldRows,
+  promptCacheTtlFields,
+  onPromptCacheTtlChange,
   modelSuggestions,
   behaviorToggleFieldRows,
   commonScalarFieldRows,
@@ -532,6 +538,18 @@ function StructuredSettingsSections({
                 })}
               </div>
             ))}
+
+            {promptCacheTtlFields && onPromptCacheTtlChange ? (
+              <PromptCacheTtlField
+                idPrefix={scope}
+                mainField={promptCacheTtlFields.main}
+                subagentField={promptCacheTtlFields.subagent}
+                mainValue={readBehaviorFieldState(promptCacheTtlFields.main).effectiveValue}
+                subagentValue={readBehaviorFieldState(promptCacheTtlFields.subagent).effectiveValue}
+                docsHref={`${CLAUDE_CODE_DOCS_BASE_URL}/${docsLocale}/${promptCacheTtlFields.main.docPath ?? STRUCTURED_SETTINGS_DOCS_PATHS.behavior}`}
+                onChange={onPromptCacheTtlChange}
+              />
+            ) : null}
 
             {behaviorToggleFieldRows.map((row) => (
               <div

@@ -461,10 +461,11 @@ fn focus_pane(socket_path: &Path, pane_id: &str) -> Result<(), SocketError> {
 /// `--remote` 与 `--no-session` 不承载本机持久会话，即使有 tty 也必须排除。
 fn find_attached_client(ctx: &HerdrSessionContext) -> Option<HerdrClientInfo> {
     let processes = list_herdr_processes()?;
+    let default_socket = resolve_default_socket_path();
     processes.into_iter().find_map(|(pid, argv)| {
         // 一次 ps 同时取环境与 tty，替代 ps_env_output + pid_to_tty 两次 spawn。
         let info = crate::terminal_focus::ps_tty_and_env(pid)?;
-        if !client_matches_session(&info.env_output, &argv, ctx) {
+        if !client_matches_session(&info.env_output, &argv, ctx, &default_socket) {
             return None;
         }
         Some(HerdrClientInfo {
@@ -514,7 +515,15 @@ fn herdr_argv_uses_non_local_mode(argv: &str) -> bool {
 }
 
 /// client 进程与 pane 会话上下文是否一致：env / argv 双通道（见 `find_attached_client` 文档）。
-fn client_matches_session(env: &str, argv: &str, ctx: &HerdrSessionContext) -> bool {
+///
+/// `default_socket` 是当前机器的标准默认 socket 路径，由调用方解析后显式传入：
+/// 判断逻辑不再读环境变量，避免与并行测试修改 home 覆盖变量产生竞争。
+fn client_matches_session(
+    env: &str,
+    argv: &str,
+    ctx: &HerdrSessionContext,
+    default_socket: &Path,
+) -> bool {
     if herdr_argv_uses_non_local_mode(argv) {
         return false;
     }
@@ -531,8 +540,8 @@ fn client_matches_session(env: &str, argv: &str, ctx: &HerdrSessionContext) -> b
                 env_ctx.socket_override.as_deref() == Some(socket_path.as_str());
             // herdr 0.7.x 会把默认 socket 注入 pane env，但 bare client 不继承该变量。
             // 仅对当前机器的标准默认路径放宽；真正的自定义 socket 仍要求精确匹配。
-            let unmarked_default_client = env_ctx.socket_override.is_none()
-                && Path::new(socket_path) == resolve_default_socket_path();
+            let unmarked_default_client =
+                env_ctx.socket_override.is_none() && Path::new(socket_path) == default_socket;
             (client_socket_matches || unmarked_default_client)
                 && env_ctx.session_name.is_none()
                 && argv_session.is_none()
@@ -593,6 +602,9 @@ fn parse_lsof_cwd_output(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 固定的默认 socket 路径：匹配逻辑不读环境，测试结果与并行用例修改的 home 覆盖无关
+    const TEST_DEFAULT_SOCKET: &str = "/Users/demo/.config/herdr/herdr.sock";
 
     #[test]
     fn herdr_context_parses_named_session_env() {
@@ -736,39 +748,46 @@ mod tests {
         assert!(client_matches_session(
             "herdr HERDR_SESSION=work TERM_PROGRAM=Apple_Terminal",
             "herdr --session work",
-            &named
+            &named,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         // argv 通道：herdr 0.7.x 的 client env 不带标记，会话名只在 argv
         assert!(client_matches_session(
             "herdr TERM_PROGRAM=Apple_Terminal",
             "herdr --session work",
-            &named
+            &named,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         assert!(client_matches_session(
             "herdr TERM_PROGRAM=Apple_Terminal",
             "herdr --session=work",
-            &named
+            &named,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         assert!(client_matches_session(
             "herdr TERM_PROGRAM=Apple_Terminal",
             "herdr session attach work",
-            &named
+            &named,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         // env 与 argv 都不一致 / 都缺失 → 不匹配
         assert!(!client_matches_session(
             "herdr HERDR_SESSION=other TERM_PROGRAM=Apple_Terminal",
             "herdr --session work",
-            &named
+            &named,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         assert!(!client_matches_session(
             "herdr HERDR_SESSION=other TERM_PROGRAM=Apple_Terminal",
             "herdr",
-            &named
+            &named,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         assert!(!client_matches_session(
             "herdr TERM_PROGRAM=Apple_Terminal",
             "herdr --session other",
-            &named
+            &named,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
 
         let overridden = HerdrSessionContext {
@@ -779,12 +798,14 @@ mod tests {
         assert!(client_matches_session(
             "herdr HERDR_SOCKET_PATH=/tmp/custom.sock",
             "herdr",
-            &overridden
+            &overridden,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         assert!(!client_matches_session(
             "herdr HERDR_SOCKET_PATH=/tmp/other.sock",
             "herdr",
-            &overridden
+            &overridden,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
 
         // 默认会话：client 必须同样没有任何 herdr 标记（env 与 argv 都要干净）
@@ -796,37 +817,48 @@ mod tests {
         assert!(client_matches_session(
             "herdr TERM_PROGRAM=Apple_Terminal",
             "herdr",
-            &default
+            &default,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         assert!(!client_matches_session(
             "herdr HERDR_SESSION=work",
             "herdr --session work",
-            &default
+            &default,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         assert!(!client_matches_session(
             "herdr HERDR_SOCKET_PATH=/tmp/custom.sock",
             "herdr",
-            &default
+            &default,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         // 0.7.x 下命名会话 client env 无标记，靠 argv 排除
         assert!(!client_matches_session(
             "herdr TERM_PROGRAM=Apple_Terminal",
             "herdr --session work",
-            &default
+            &default,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
 
         // herdr 会把默认 socket 路径注入 pane，但 0.7.x 的 bare client 不继承该变量。
         // 这仍然是默认会话，应该匹配无标记、无命名参数的 client。
-        let default_socket = resolve_socket_path(&default);
         let default_with_socket_marker = HerdrSessionContext {
             session_name: None,
-            socket_override: Some(default_socket.to_string_lossy().into_owned()),
+            socket_override: Some(TEST_DEFAULT_SOCKET.to_string()),
             host_terminal: None,
         };
         assert!(client_matches_session(
             "herdr TERM_PROGRAM=ghostty",
             "herdr",
-            &default_with_socket_marker
+            &default_with_socket_marker,
+            Path::new(TEST_DEFAULT_SOCKET)
+        ));
+        // 自定义 socket 不能借默认路径放宽：无标记 client 不匹配
+        assert!(!client_matches_session(
+            "herdr TERM_PROGRAM=ghostty",
+            "herdr",
+            &overridden,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
     }
 
@@ -840,12 +872,14 @@ mod tests {
         assert!(!client_matches_session(
             "herdr TERM_PROGRAM=Apple_Terminal",
             "herdr --remote build-host",
-            &default
+            &default,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
         assert!(!client_matches_session(
             "herdr TERM_PROGRAM=Apple_Terminal",
             "herdr --no-session",
-            &default
+            &default,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
 
         let named = HerdrSessionContext {
@@ -856,7 +890,8 @@ mod tests {
         assert!(!client_matches_session(
             "herdr HERDR_SESSION=work TERM_PROGRAM=Apple_Terminal",
             "herdr --remote build-host --session work",
-            &named
+            &named,
+            Path::new(TEST_DEFAULT_SOCKET)
         ));
     }
 

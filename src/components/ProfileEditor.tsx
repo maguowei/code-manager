@@ -464,6 +464,18 @@ const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>(functi
     return next;
   }
 
+  // 统一模式下一次写回两个桶，避免基于过期 settings 的两次 applySettings 互相覆盖
+  function handlePromptCacheTtlChange(change: { main?: string; subagent?: string }) {
+    let next = settings;
+    if (change.main !== undefined && promptCacheTtlMainField) {
+      next = setBehaviorEnvValue(next, promptCacheTtlMainField, change.main);
+    }
+    if (change.subagent !== undefined && promptCacheTtlSubagentField) {
+      next = setBehaviorEnvValue(next, promptCacheTtlSubagentField, change.subagent);
+    }
+    applySettings(next);
+  }
+
   function handleMappedFieldChange(
     field: SettingsFieldDefinition,
     value: string,
@@ -668,7 +680,16 @@ const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>(functi
     (field) => field.section === "behavior",
   );
   const commonFields = PROFILE_SETTINGS_FORM_REGISTRY.filter((field) => field.section === "common");
-  const scalarFields = behaviorFields.filter((field) => field.kind !== "checkbox");
+  // Prompt Cache TTL 两个字段由 PromptCacheTtlField 合并渲染，不进入通用两列行
+  const scalarFields = behaviorFields.filter(
+    (field) => field.kind !== "checkbox" && !field.promptCacheTtlBucket,
+  );
+  const promptCacheTtlMainField = behaviorFields.find(
+    (field) => field.promptCacheTtlBucket === "main",
+  );
+  const promptCacheTtlSubagentField = behaviorFields.find(
+    (field) => field.promptCacheTtlBucket === "subagent",
+  );
   const behaviorToggleFields = behaviorFields.filter((field) => field.kind === "checkbox");
   // 「模型与行为」分区中映射到 env 的字段（默认模型、Opus/Sonnet/Haiku、Subagent、努力级别、自动压缩窗口）
   const behaviorEnvFields = behaviorFields.filter((field) => !!field.envKey);
@@ -1028,6 +1049,12 @@ const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>(functi
           sandboxPresentation={sandboxPresentation}
           enabledPluginsSummary={enabledPluginsSummary}
           scalarFieldRows={scalarFieldRows}
+          promptCacheTtlFields={
+            promptCacheTtlMainField && promptCacheTtlSubagentField
+              ? { main: promptCacheTtlMainField, subagent: promptCacheTtlSubagentField }
+              : undefined
+          }
+          onPromptCacheTtlChange={handlePromptCacheTtlChange}
           modelSuggestions={selectedProvider?.modelSuggestions ?? []}
           behaviorToggleFieldRows={behaviorToggleFieldRows}
           commonScalarFieldRows={commonScalarFieldRows}

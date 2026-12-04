@@ -131,7 +131,7 @@ Skills 对应 Claude Code 的自定义技能扩展，位于 `~/.claude/skills/<i
 
 - **基础信息**：配置名称（必填）、描述说明、关联供应商（选择后自动注入服务地址与模型映射）。
 - **认证凭据**：填写认证密钥（写入 `env.ANTHROPIC_AUTH_TOKEN`）与服务 Base URL（写入 `env.ANTHROPIC_BASE_URL`，留空时默认走 Anthropic 官方端点）。
-- **模型与行为**：默认模型（提供可输入下拉框，预置当前供应商推荐模型，也支持手动输入任意模型）、思考程度（Effort，可选 `auto`/`low`/`medium`/`high`/`xhigh`/`max`）、Opus / Sonnet / Haiku 映射模型、Subagent 子代理模型、回复语言偏好与输出样式。
+- **模型与行为**：默认模型（提供可输入下拉框，预置当前供应商推荐模型，也支持手动输入任意模型）、思考程度（Effort，可选 `auto`/`low`/`medium`/`high`/`xhigh`/`max`）、Opus / Sonnet / Haiku 映射模型、Subagent 子代理模型、Prompt 缓存 TTL（主对话与 Subagent 可选 `5m` / `1h`，「统一」模式一次设置两者，「分别」模式独立设置，写入 `CLAUDE_CODE_PROMPT_CACHE_TTL` / `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`；1h 缓存写入按更高费率计费）、回复语言偏好与输出样式。
 - **常用功能开关**：可视化开关深度思考（Deep Thinking）、Thinking 摘要展示、Fast Mode、禁用 Hooks、禁用 AI 署名、LSP 工具支持、Tool Search、新版 Init、无闪烁模式、子进程凭据脱敏以及 Agent Teams 等核心参数。
 - **环境变量**：集中维护自定义 `env` 键值对。内置防重校验与 JSON 格式检查，编辑未保存时会阻断提交。
 - **权限控制**：默认权限模式、禁用 `bypassPermissions` 开关、设置允许/拒绝/确认规则清单，支持添加目录信任与一键载入推荐规则预设。
