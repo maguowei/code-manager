@@ -67,7 +67,15 @@ brew install --cask maguowei/tap/code-manager
 
 ### 命令行工具（CLI）
 
-除桌面应用外，仓库还提供 `code-manager-cli`，可在终端里查看、应用配置，或以指定配置启动 Claude Code。需要本机已安装 Rust 工具链：
+除桌面应用外，仓库还提供 `code-manager-cli`，可在终端里查看、应用配置，或以指定配置启动 Claude Code。无需 Rust 工具链：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maguowei/code-manager/main/scripts/install-cli.sh | sh
+```
+
+脚本会从最新 Release 取对应平台的预编译二进制、校验 sha256，然后安装到 `/usr/local/bin`（不可写时回退 `~/.local/bin`）。预编译产物覆盖 macOS（arm64 / x86_64）与 Linux（x86_64）；Windows 请从 [Releases](https://github.com/maguowei/code-manager/releases) 下载 `x86_64-pc-windows-msvc` 压缩包，用 `tar -xzf` 解包。
+
+从源码构建（需要 Rust 工具链）：
 
 ```bash
 cargo install --path src-tauri --bin code-manager-cli

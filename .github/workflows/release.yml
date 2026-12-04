@@ -123,3 +123,104 @@ jobs:
           # 仅发布构建启用 updater 产物（.sig + latest.json）；本地 make build 不需私钥。
           # --config 路径相对 tauri 命令的工作目录（仓库根，pnpm tauri 从此运行）解析。
           args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
+
+  # 发布预编译 CLI：用户无需 Rust 工具链与源码即可安装，产物由 scripts/install-cli.sh 消费。
+  # 依赖 publish-tauri，等 draft release 建好再上传，避免 gh release upload 找不到目标。
+  build-cli:
+    needs: publish-tauri
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-26
+            target: aarch64-apple-darwin
+          - platform: macos-26
+            target: x86_64-apple-darwin
+          # 用 22.04 而非 24.04：CLI 链接了整个 lib（含 webkit2gtk），
+          # 低版本 glibc 构建出来的二进制兼容面更宽
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - platform: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: 安装 Rust stable
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      - name: Rust 缓存
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: ./src-tauri -> target
+          key: cli-${{ matrix.target }}
+
+      - name: 安装 Linux 系统依赖
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: 安装前端依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 构建前端产物
+        # CLI 链接的 lib 里有 tauri::generate_context!()，该宏在编译期读取
+        # frontendDist（../dist），因此即使只出 CLI 也必须先产出前端产物
+        run: pnpm build
+
+      - name: 构建 code-manager-cli
+        working-directory: src-tauri
+        run: cargo build --release --bin code-manager-cli --target ${{ matrix.target }}
+
+      - name: 打包并计算 sha256
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "src-tauri/target/${{ matrix.target }}/release"
+          # Windows 产物带 .exe 后缀：按实际文件归档，包内保持原始文件名
+          bin=code-manager-cli
+          if [ -f "$bin.exe" ]; then
+            bin="$bin.exe"
+          fi
+          asset="code-manager-cli-${{ matrix.target }}.tar.gz"
+          tar -czf "$asset" "$bin"
+          # macOS 没有 sha256sum，用 shasum；两种输出格式都能被 `-c` 校验
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$asset" > "$asset.sha256"
+          else
+            shasum -a 256 "$asset" > "$asset.sha256"
+          fi
+          echo "asset=$PWD/$asset" >> "$GITHUB_OUTPUT"
+          echo "已生成 $asset 与 $asset.sha256"
+
+      - name: 上传到 Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # --clobber 让重跑 job 时覆盖同名资产，而不是失败
+          gh release upload "$TAG_NAME" \
+            "${{ steps.package.outputs.asset }}" \
+            "${{ steps.package.outputs.asset }}.sha256" \
+            --clobber

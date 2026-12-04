@@ -67,7 +67,15 @@ Alternatively, download the installer for your platform from [Releases](https://
 
 ### Command-Line Tool (CLI)
 
-Besides the desktop app, the repository ships `code-manager-cli` for listing and applying profiles, or launching Claude Code with a chosen profile. It requires a Rust toolchain:
+Besides the desktop app, the repository ships `code-manager-cli` for listing and applying profiles, or launching Claude Code with a chosen profile. No Rust toolchain is needed:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maguowei/code-manager/main/scripts/install-cli.sh | sh
+```
+
+The script takes the prebuilt binary for your platform from the latest Release, verifies its sha256, and installs it to `/usr/local/bin` (falling back to `~/.local/bin` when that is not writable). Prebuilt binaries cover macOS (arm64 / x86_64) and Linux (x86_64); on Windows, download the `x86_64-pc-windows-msvc` archive from [Releases](https://github.com/maguowei/code-manager/releases) and unpack it with `tar -xzf`.
+
+To build from source instead (requires a Rust toolchain):
 
 ```bash
 cargo install --path src-tauri --bin code-manager-cli

@@ -166,7 +166,18 @@ Skills 对应 Claude Code 的自定义技能扩展，位于 `~/.claude/skills/<i
 
 除桌面界面外，Code Manager 提供 `code-manager-cli`，方便在终端中查看与切换配置。CLI 与桌面应用共用同一份配置注册表、`~/.claude/settings.json` 与跨进程写锁，两个进程同时操作不会互相覆盖。
 
-安装（需要 Rust 工具链）：
+安装（无需 Rust 工具链）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maguowei/code-manager/main/scripts/install-cli.sh | sh
+```
+
+脚本会从最新 Release 取对应平台的预编译二进制、校验 sha256，然后安装到 `/usr/local/bin`（不可写时回退 `~/.local/bin`）。可用 `CODE_MANAGER_CLI_VERSION` 固定版本，用 `CODE_MANAGER_CLI_INSTALL_DIR` 指定安装目录。
+
+- **平台**：每次正式发布产出 macOS（arm64 / x86_64）与 Linux（x86_64）二进制。Linux 二进制与桌面应用链接同一套 GTK/WebKit 运行库，因此需要 `libwebkit2gtk-4.1-0` 与 `libgtk-3-0`（Ubuntu 22.04+ / Debian 12+ 桌面版自带）。Windows 请从 [Releases 页面](https://github.com/maguowei/code-manager/releases) 下载 `code-manager-cli-x86_64-pc-windows-msvc.tar.gz`，用 `tar -xzf` 解包。
+- **签名**：预编译二进制未做代码签名与公证。经 `curl` 下载的文件不带隔离属性，可直接运行；macOS 上经浏览器保存的文件可能需先执行 `xattr -d com.apple.quarantine <路径>`。
+
+从源码构建（需要 Rust 工具链）：
 
 ```bash
 cargo install --path src-tauri --bin code-manager-cli

@@ -169,7 +169,18 @@ Import Claude configurations directly into Code Manager via custom system URLs u
 
 In addition to the desktop UI, Code Manager ships `code-manager-cli` for listing and switching profiles from a terminal. The CLI shares the same profile registry, `~/.claude/settings.json`, and cross-process write lock as the desktop app, so concurrent operations from both processes do not overwrite each other.
 
-Install (requires a Rust toolchain):
+Install (no Rust toolchain needed):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maguowei/code-manager/main/scripts/install-cli.sh | sh
+```
+
+The script fetches the prebuilt binary for your platform from the latest Release, verifies its sha256, and installs it to `/usr/local/bin` (falling back to `~/.local/bin` when that is not writable). Set `CODE_MANAGER_CLI_VERSION` to pin a release and `CODE_MANAGER_CLI_INSTALL_DIR` to install somewhere else.
+
+- **Platforms**: macOS (arm64 / x86_64) and Linux (x86_64) binaries are published on every release. The Linux binary links the same GTK/WebKit stack as the desktop app, so `libwebkit2gtk-4.1-0` and `libgtk-3-0` must be installed (present on any Ubuntu 22.04+ / Debian 12+ desktop). On Windows, unpack `code-manager-cli-x86_64-pc-windows-msvc.tar.gz` from the [Releases page](https://github.com/maguowei/code-manager/releases) with `tar -xzf`.
+- **Signing**: prebuilt binaries are not signed or notarized. A binary fetched by `curl` carries no quarantine attribute and runs directly; one saved through a browser on macOS may need `xattr -d com.apple.quarantine <path>` first.
+
+To build from source instead (requires a Rust toolchain):
 
 ```bash
 cargo install --path src-tauri --bin code-manager-cli
