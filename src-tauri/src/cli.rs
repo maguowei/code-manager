@@ -1,0 +1,347 @@
+//! `code-manager-cli` 的命令行实现。
+//!
+//! CLI 与桌面应用共用同一份配置注册表和写锁；这里只负责参数解析、名称解析
+//! 与终端输出，配置合并与落盘仍由 `config` 模块负责。
+//!
+//! 自有文案跟随系统 `LANG`（`LC_ALL` > `LC_MESSAGES` > `LANG`），
+//! 后端返回的错误原文按原样透传，避免吞掉排障信息。
+
+use std::env;
+
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use serde::Serialize;
+
+use crate::config::{self, ConfigRegistry};
+
+/// CLI 自有文案使用的 locale；不影响 JSON 输出的字段与值。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Locale {
+    Zh,
+    En,
+}
+
+struct Messages {
+    about: &'static str,
+    json_help: &'static str,
+    list_about: &'static str,
+    current_about: &'static str,
+    error_prefix: &'static str,
+    list_header: &'static str,
+    no_profiles: &'static str,
+    provider_label: &'static str,
+    provider_none: &'static str,
+    last_applied_label: &'static str,
+    never_applied: &'static str,
+    mismatch_warning: &'static str,
+    not_bound: &'static str,
+    dangling_binding: &'static str,
+}
+
+const ZH: Messages = Messages {
+    about: "Code Manager 配置命令行工具",
+    json_help: "输出稳定 JSON（不受语言环境影响）",
+    list_about: "列出全部配置及当前绑定状态",
+    current_about: "输出当前绑定的配置",
+    error_prefix: "错误",
+    list_header: "配置列表：",
+    no_profiles: "暂无配置，请先在 Code Manager 中创建。",
+    provider_label: "供应商",
+    provider_none: "无",
+    last_applied_label: "最近应用",
+    never_applied: "从未",
+    mismatch_warning:
+        "警告：当前绑定配置与 ~/.claude/settings.json 不一致，可在 Code Manager 中重新应用或接管。",
+    not_bound: "当前没有绑定任何配置",
+    dangling_binding: "当前绑定的配置不存在",
+};
+
+const EN: Messages = Messages {
+    about: "Code Manager configuration CLI",
+    json_help: "Print stable JSON (independent of locale)",
+    list_about: "List all profiles and the active binding",
+    current_about: "Print the active profile",
+    error_prefix: "error",
+    list_header: "Profiles:",
+    no_profiles: "No profiles yet. Create one in Code Manager first.",
+    provider_label: "provider",
+    provider_none: "none",
+    last_applied_label: "Last applied",
+    never_applied: "never",
+    mismatch_warning:
+        "Warning: the active profile differs from ~/.claude/settings.json; re-apply or import it in Code Manager.",
+    not_bound: "No profile is currently bound",
+    dangling_binding: "The bound profile no longer exists",
+};
+
+fn messages(locale: Locale) -> &'static Messages {
+    match locale {
+        Locale::Zh => &ZH,
+        Locale::En => &EN,
+    }
+}
+
+/// 按 POSIX 优先级解析 locale：`LC_ALL` > `LC_MESSAGES` > `LANG`。
+/// 中文环境（`zh`、`zh_CN.UTF-8` 等）输出中文，其余与缺失一律回退英文。
+fn resolve_locale() -> Locale {
+    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        let Ok(value) = env::var(key) else {
+            continue;
+        };
+        if value.trim().is_empty() {
+            continue;
+        }
+        return locale_from_value(&value);
+    }
+    Locale::En
+}
+
+fn locale_from_value(value: &str) -> Locale {
+    if value.trim().to_ascii_lowercase().starts_with("zh") {
+        Locale::Zh
+    } else {
+        Locale::En
+    }
+}
+
+#[derive(Parser)]
+#[command(name = "code-manager-cli", version, disable_help_subcommand = true)]
+struct Cli {
+    /// 输出稳定 JSON，便于脚本消费
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// 列出全部配置及当前绑定状态
+    List,
+    /// 输出当前绑定的配置
+    Current,
+}
+
+fn localized_command(locale: Locale) -> clap::Command {
+    let messages = messages(locale);
+    Cli::command()
+        .about(messages.about)
+        .mut_arg("json", |arg| arg.help(messages.json_help))
+        .mut_subcommand("list", |command| command.about(messages.list_about))
+        .mut_subcommand("current", |command| command.about(messages.current_about))
+}
+
+/// 进程入口；返回进程退出码。参数错误由 clap 直接打印并以非 0 退出。
+pub fn run() -> i32 {
+    let locale = resolve_locale();
+    let messages = messages(locale);
+    let matches = localized_command(locale).get_matches();
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(cli) => cli,
+        Err(error) => {
+            let _ = error.print();
+            return 2;
+        }
+    };
+
+    let result = match cli.command {
+        Commands::List => list(messages, locale, cli.json),
+        Commands::Current => current(messages, locale, cli.json),
+    };
+
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("{}: {}", messages.error_prefix, error);
+            1
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProfileSummary {
+    id: String,
+    name: String,
+    description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider_name: Option<String>,
+    active: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ListOutput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_profile_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_applied_at: Option<String>,
+    settings_mismatch: bool,
+    profiles: Vec<ProfileSummary>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CurrentOutput {
+    id: String,
+    name: String,
+    description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_applied_at: Option<String>,
+    settings_mismatch: bool,
+}
+
+fn list(messages: &Messages, locale: Locale, json: bool) -> Result<(), String> {
+    let registry = config::load_registry()?;
+    let settings_mismatch = config::detect_active_user_settings_mismatch(&registry).is_some();
+    let active_profile_id = registry.bindings.user_profile_id.clone();
+    let last_applied_at = registry.bindings.user_last_applied_at.clone();
+    let profiles = profile_summaries(&registry, locale, active_profile_id.as_deref());
+
+    if json {
+        let output = ListOutput {
+            active_profile_id,
+            last_applied_at,
+            settings_mismatch,
+            profiles,
+        };
+        return print_json(&output);
+    }
+
+    println!("{}", messages.list_header);
+    if profiles.is_empty() {
+        println!("  {}", messages.no_profiles);
+    }
+    for profile in &profiles {
+        let marker = if profile.active { "*" } else { " " };
+        let provider = profile
+            .provider_name
+            .as_deref()
+            .unwrap_or(messages.provider_none);
+        println!(
+            "{} {}  (id: {}, {}: {})",
+            marker, profile.name, profile.id, messages.provider_label, provider
+        );
+    }
+    let last_applied = last_applied_at.as_deref().unwrap_or(messages.never_applied);
+    println!("{}: {}", messages.last_applied_label, last_applied);
+    if settings_mismatch {
+        println!("{}", messages.mismatch_warning);
+    }
+    Ok(())
+}
+
+fn current(messages: &Messages, locale: Locale, json: bool) -> Result<(), String> {
+    let registry = config::load_registry()?;
+    let active_profile_id = registry
+        .bindings
+        .user_profile_id
+        .clone()
+        .ok_or_else(|| messages.not_bound.to_string())?;
+    let profile = registry
+        .profiles
+        .iter()
+        .find(|profile| profile.id == active_profile_id)
+        .ok_or_else(|| format!("{} '{}'", messages.dangling_binding, active_profile_id))?;
+    let settings_mismatch = config::detect_active_user_settings_mismatch(&registry).is_some();
+    let provider_name = provider_display_name(profile.provider_id.as_deref(), locale);
+
+    if json {
+        let output = CurrentOutput {
+            id: profile.id.clone(),
+            name: profile.name.clone(),
+            description: profile.description.clone(),
+            provider_id: profile.provider_id.clone(),
+            provider_name,
+            last_applied_at: registry.bindings.user_last_applied_at.clone(),
+            settings_mismatch,
+        };
+        return print_json(&output);
+    }
+
+    println!("{}  (id: {})", profile.name, profile.id);
+    println!(
+        "{}: {}",
+        messages.provider_label,
+        provider_name.as_deref().unwrap_or(messages.provider_none)
+    );
+    println!(
+        "{}: {}",
+        messages.last_applied_label,
+        registry
+            .bindings
+            .user_last_applied_at
+            .as_deref()
+            .unwrap_or(messages.never_applied)
+    );
+    if settings_mismatch {
+        println!("{}", messages.mismatch_warning);
+    }
+    Ok(())
+}
+
+fn profile_summaries(
+    registry: &ConfigRegistry,
+    locale: Locale,
+    active_profile_id: Option<&str>,
+) -> Vec<ProfileSummary> {
+    registry
+        .profiles
+        .iter()
+        .map(|profile| ProfileSummary {
+            id: profile.id.clone(),
+            name: profile.name.clone(),
+            description: profile.description.clone(),
+            provider_id: profile.provider_id.clone(),
+            provider_name: provider_display_name(profile.provider_id.as_deref(), locale),
+            active: active_profile_id == Some(profile.id.as_str()),
+        })
+        .collect()
+}
+
+fn provider_display_name(provider_id: Option<&str>, locale: Locale) -> Option<String> {
+    let provider_id = provider_id?;
+    let provider = config::builtin_providers()
+        .iter()
+        .find(|provider| provider.id == provider_id)?;
+    let localized = match locale {
+        Locale::Zh => provider.localized_name.as_ref().map(|name| name.zh.clone()),
+        Locale::En => provider.localized_name.as_ref().map(|name| name.en.clone()),
+    };
+    Some(
+        localized
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| provider.name.clone()),
+    )
+}
+
+fn print_json<T: Serialize>(value: &T) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
+    println!("{text}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locale_detection_treats_zh_variants_as_chinese() {
+        assert_eq!(locale_from_value("zh"), Locale::Zh);
+        assert_eq!(locale_from_value("zh_CN.UTF-8"), Locale::Zh);
+        assert_eq!(locale_from_value("zh-Hant"), Locale::Zh);
+    }
+
+    #[test]
+    fn locale_detection_falls_back_to_english() {
+        assert_eq!(locale_from_value("en_US.UTF-8"), Locale::En);
+        assert_eq!(locale_from_value("C"), Locale::En);
+        assert_eq!(locale_from_value("POSIX"), Locale::En);
+        assert_eq!(locale_from_value("fr_FR.UTF-8"), Locale::En);
+    }
+}

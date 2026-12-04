@@ -802,7 +802,7 @@ fn bound_profile_matches_user_settings(registry: &ConfigRegistry, settings: &Val
         .unwrap_or(false)
 }
 
-fn detect_active_user_settings_mismatch(
+pub(crate) fn detect_active_user_settings_mismatch(
     registry: &ConfigRegistry,
 ) -> Option<ActiveUserSettingsMismatch> {
     let bound_profile_id = registry.bindings.user_profile_id.as_deref()?;

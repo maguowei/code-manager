@@ -2,6 +2,7 @@ mod auto_memory;
 mod claude_cli;
 mod claude_directory;
 mod claude_directory_watcher;
+pub mod cli;
 mod config;
 mod deep_link;
 mod herdr;
