@@ -154,6 +154,7 @@ fn run_watch_loop(app_handle: AppHandle, root: PathBuf, rx: Receiver<WatcherMess
         let sessions_changed = paths
             .iter()
             .any(|path| path == "sessions" || path.starts_with("sessions/"));
+        let user_settings_changed = paths.iter().any(|path| is_user_settings_path(path));
         let payload = ClaudeDirectoryChangedPayload { paths };
         if app_handle
             .emit(CLAUDE_DIRECTORY_CHANGED_EVENT, payload)
@@ -168,6 +169,11 @@ fn run_watch_loop(app_handle: AppHandle, root: PathBuf, rx: Receiver<WatcherMess
             // 不需要重建主托盘（避免高频 watcher 触发整托盘重建）
             crate::tray::rebuild_sessions_tray_only(&app_handle);
         }
+        if user_settings_changed {
+            // CLI 或外部编辑改变了激活配置：主托盘的勾选与标题要跟随注册表刷新。
+            // 只重建主托盘，避免重复触发会话通知与会话托盘刷新。
+            crate::tray::rebuild_main_tray_only(&app_handle);
+        }
     }
 }
 
@@ -178,6 +184,12 @@ fn collect_changed_paths(root: &Path, paths: impl IntoIterator<Item = PathBuf>) 
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
+}
+
+/// 只有用户级 `~/.claude/settings.json` 对应激活配置，需要在变化时刷新主托盘；
+/// 项目或子目录里的同名文件不算。
+fn is_user_settings_path(path: &str) -> bool {
+    path == "settings.json"
 }
 
 fn normalize_changed_path(root: &Path, path: &Path) -> Option<String> {
@@ -207,7 +219,10 @@ fn normalize_changed_path(root: &Path, path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{collect_changed_paths, normalize_changed_path, ClaudeDirectoryWatcherState};
+    use super::{
+        collect_changed_paths, is_user_settings_path, normalize_changed_path,
+        ClaudeDirectoryWatcherState,
+    };
     use std::path::PathBuf;
 
     #[test]
@@ -234,6 +249,14 @@ mod tests {
         );
 
         assert_eq!(paths, vec!["skills/demo/SKILL.md"]);
+    }
+
+    #[test]
+    fn user_settings_path_matches_only_root_settings_json() {
+        assert!(is_user_settings_path("settings.json"));
+        assert!(!is_user_settings_path("sessions/settings.json"));
+        assert!(!is_user_settings_path("projects/demo/settings.json"));
+        assert!(!is_user_settings_path("skills/demo/settings.json"));
     }
 
     #[test]

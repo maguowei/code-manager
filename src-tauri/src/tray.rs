@@ -1043,18 +1043,11 @@ fn get_tray_title(state: &ConfigRegistry) -> Option<String> {
     })
 }
 
-/// 重建托盘菜单（配置变化后调用）
-/// 可传入已有的 state 避免重复读磁盘，传 None 则从磁盘读取
-pub fn rebuild_tray_menu(app_handle: &AppHandle, state: Option<&ConfigRegistry>) {
-    let owned_state;
-    let state = match state {
-        Some(s) => s,
-        None => {
-            owned_state = load_registry_or_default();
-            &owned_state
-        }
-    };
-
+/// 只重建主托盘菜单与标题，不触碰会话托盘。
+///
+/// 用于 `~/.claude/settings.json` 被 CLI 或外部编辑改变后同步激活配置勾选；
+/// 会话托盘另有独立刷新链路，避免在这里重复发送通知。
+fn rebuild_main_tray(app_handle: &AppHandle, state: &ConfigRegistry) {
     if let Some(tray) = app_handle.tray_by_id(MAIN_TRAY_ID) {
         match build_tray_menu(app_handle, state) {
             Ok(menu) => {
@@ -1068,8 +1061,28 @@ pub fn rebuild_tray_menu(app_handle: &AppHandle, state: Option<&ConfigRegistry>)
         let title = get_tray_title(state).unwrap_or_default();
         let _ = tray.set_title(Some(title.as_str()));
     }
+}
 
+/// 重建托盘菜单（配置变化后调用）
+/// 可传入已有的 state 避免重复读磁盘，传 None 则从磁盘读取
+pub fn rebuild_tray_menu(app_handle: &AppHandle, state: Option<&ConfigRegistry>) {
+    let owned_state;
+    let state = match state {
+        Some(s) => s,
+        None => {
+            owned_state = load_registry_or_default();
+            &owned_state
+        }
+    };
+
+    rebuild_main_tray(app_handle, state);
     rebuild_sessions_tray(app_handle, state);
+}
+
+/// 主托盘刷新入口：从磁盘重读注册表并只重建主托盘。
+pub fn rebuild_main_tray_only(app_handle: &AppHandle) {
+    let state = load_registry_or_default();
+    rebuild_main_tray(app_handle, &state);
 }
 
 /// 读取当前会话并聚合为 LED 状态，供 LED 运行时启动时初始同步。

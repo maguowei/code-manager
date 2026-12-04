@@ -1033,6 +1033,58 @@ describe("App", () => {
     expect(screen.queryByText("发现未导入的用户设置")).not.toBeInTheDocument();
   });
 
+  it("moves the in-use badge when an external change switches the bound profile", async () => {
+    enableTauriEvents();
+    const baseProfile = {
+      description: "",
+      settings: {},
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    };
+    const workspaceWithA: ConfigWorkspace = {
+      ...WORKSPACE_FIXTURE,
+      profiles: [
+        { id: "p-a", name: "Profile A", ...baseProfile },
+        { id: "p-b", name: "Profile B", ...baseProfile },
+      ],
+      bindings: {
+        userProfileId: "p-a",
+        userLastAppliedAt: "2026-01-01T00:00:00Z",
+      },
+    };
+    const workspaceWithB: ConfigWorkspace = {
+      ...workspaceWithA,
+      bindings: {
+        userProfileId: "p-b",
+        userLastAppliedAt: "2026-01-02T00:00:00Z",
+      },
+    };
+    let currentWorkspace = workspaceWithA;
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "get_config_workspace") return currentWorkspace;
+      return null;
+    });
+
+    renderApp();
+
+    const cardA = await screen.findByRole("button", { name: "Profile A" });
+    await waitFor(() => {
+      expect(within(cardA).getByText("使用中")).toBeInTheDocument();
+    });
+
+    currentWorkspace = workspaceWithB;
+    await act(async () => {
+      await emitTauriEvent("claude-directory-changed", { paths: ["settings.json"] });
+    });
+
+    await waitFor(() => {
+      const refreshedA = screen.getByRole("button", { name: "Profile A" });
+      const refreshedB = screen.getByRole("button", { name: "Profile B" });
+      expect(within(refreshedA).queryByText("使用中")).not.toBeInTheDocument();
+      expect(within(refreshedB).getByText("使用中")).toBeInTheDocument();
+    });
+  });
+
   it("shows the Claude directory overview as a main page from the AI menu button", async () => {
     localStorage.setItem(
       "code-manager-settings",
