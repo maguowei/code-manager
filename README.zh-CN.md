@@ -65,6 +65,16 @@ brew install --cask maguowei/tap/code-manager
 > xattr -rd com.apple.quarantine /Applications/code-manager.app
 > ```
 
+### 命令行工具（CLI）
+
+除桌面应用外，仓库还提供 `code-manager-cli`，可在终端里查看、应用配置，或以指定配置启动 Claude Code。需要本机已安装 Rust 工具链：
+
+```bash
+cargo install --path src-tauri --bin code-manager-cli
+```
+
+命令、名称解析规则与退出码说明见 [用户手册](./docs/user-manual.zh-CN.md) 的「命令行工具（CLI）」一节。
+
 ### 每夜构建（Nightly）
 
 想提前体验尚未发布的最新功能？每次 `main` 分支合并后都会自动构建适用于 macOS（`.dmg`）、Linux（`.deb` / `.AppImage`）和 Windows（`setup.exe`）的每夜构建包，以滚动预发布形式发布在 [releases/download/nightly](https://github.com/maguowei/code-manager/releases/download/nightly)。版本号包含 commit 短 SHA（如 `1.6.0-nightly.ga1b2c3d`），方便精确定位构建版本。

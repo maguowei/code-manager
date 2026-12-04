@@ -71,6 +71,7 @@
 - Tauri 命令注册：`src-tauri/src/lib.rs`
 - Rust 公共工具：`src-tauri/src/utils.rs`
 - 配置系统核心：`src-tauri/src/config.rs`
+- CLI：`src-tauri/src/cli.rs`（子命令实现）、`src-tauri/src/bin/code-manager-cli.rs`（独立二进制入口）
 - `~/.claude` 目录：`src-tauri/src/claude_directory.rs`、`src-tauri/src/claude_directory_watcher.rs`
 - 记忆与 Skills：`src-tauri/src/memory.rs`、`src-tauri/src/skills.rs`
 - 历史、统计、用量：`src-tauri/src/history.rs`、`src-tauri/src/stats.rs`、`src-tauri/src/usage.rs`

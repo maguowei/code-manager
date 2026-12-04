@@ -802,7 +802,7 @@ fn bound_profile_matches_user_settings(registry: &ConfigRegistry, settings: &Val
         .unwrap_or(false)
 }
 
-fn detect_active_user_settings_mismatch(
+pub(crate) fn detect_active_user_settings_mismatch(
     registry: &ConfigRegistry,
 ) -> Option<ActiveUserSettingsMismatch> {
     let bound_profile_id = registry.bindings.user_profile_id.as_deref()?;
@@ -826,6 +826,17 @@ fn detect_active_user_settings_mismatch(
         expected_settings: settings_without_schema(&resolved),
         actual_settings: settings,
     })
+}
+
+/// 判断任意配置的解析结果与磁盘上的 `~/.claude/settings.json` 是否一致。
+///
+/// 与 [`detect_active_user_settings_mismatch`] 不同，这里不依赖绑定关系，
+/// 用于 `apply --dry-run` 判断「应用这份配置会不会改变现有文件」。
+/// 文件缺失、读取或解析失败时返回 `false`：应用会新建或覆盖该文件。
+pub(crate) fn resolved_settings_match_user_settings(resolved: &Value) -> bool {
+    read_user_settings_document()
+        .map(|(settings, _, _)| settings_equivalent(resolved, &settings))
+        .unwrap_or(false)
 }
 
 fn read_user_settings_document() -> Result<(Value, u64, u64), String> {
@@ -1447,7 +1458,7 @@ fn validate_settings_document(settings: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn resolve_profile_settings(profile: &ConfigProfile) -> Result<Value, String> {
+pub(crate) fn resolve_profile_settings(profile: &ConfigProfile) -> Result<Value, String> {
     let mut resolved = Value::Object(Map::new());
     let mut provider_resolved = false;
 
@@ -2099,7 +2110,7 @@ async fn execute_model_test_request(request: ModelTestRequest) -> Result<ModelTe
     Ok(result)
 }
 
-fn profile_settings_path() -> Result<PathBuf, String> {
+pub(crate) fn profile_settings_path() -> Result<PathBuf, String> {
     get_user_settings_path()
 }
 
@@ -2791,7 +2802,7 @@ fn build_env_only_json(resolved: &Value) -> Result<String, String> {
 
 /// 不加锁的内部实现：在已加载 registry 中按 id 解析配置，落盘完整 settings 并返回启动载荷。
 /// 调用方负责持有 `lock_config()`，以复用既有「持锁调用内部 helper」的测试与并发约定。
-fn prepare_profile_launch_in_registry(
+pub(crate) fn prepare_profile_launch_in_registry(
     registry: &ConfigRegistry,
     id: &str,
 ) -> Result<ProfileLaunchPayload, String> {
