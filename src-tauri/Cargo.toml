@@ -17,6 +17,19 @@ default-run = "code-manager"
 name = "code_manager_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# CLI 单独发布（release.yml 的 build-cli job），不打进桌面安装包。
+# tauri-cli 打包时只认显式传入的 --features，不含 default，因此 required-features
+# 让 tauri bundle 跳过此 bin；cargo build/test/install 走 default 仍会构建它。
+# 不加时 universal-apple-darwin 构建只 lipo 主二进制，bundle 会因找不到 CLI 失败。
+[features]
+default = ["cli"]
+cli = []
+
+[[bin]]
+name = "code-manager-cli"
+path = "src/bin/code-manager-cli.rs"
+required-features = ["cli"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
