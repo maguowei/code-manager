@@ -134,7 +134,7 @@ The configuration drawer is organized into clean, functional sections:
 
 - **Basic Information**: Profile name (required), description, and optional provider selection (which auto-populates endpoints and model mappings).
 - **Authentication**: Authentication key (written to `env.ANTHROPIC_AUTH_TOKEN`) and API base URL (written to `env.ANTHROPIC_BASE_URL`; defaults to official Anthropic endpoints when omitted).
-- **Models & Behavior**: Default model (editable dropdown with provider recommendations or custom text input), effort level (`auto`/`low`/`medium`/`high`/`xhigh`/`max`), Opus / Sonnet / Haiku model mappings, subagent models, preferred reply language, and output style.
+- **Models & Behavior**: Default model (editable dropdown with provider recommendations or custom text input), effort level (`auto`/`low`/`medium`/`high`/`xhigh`/`max`), Opus / Sonnet / Haiku model mappings, subagent models, Prompt Cache TTL (`5m` / `1h` for the main conversation and subagents, set together in Unified mode or individually in Separate mode, written to `CLAUDE_CODE_PROMPT_CACHE_TTL` / `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`; 1h cache writes are billed at a higher rate), preferred reply language, and output style.
 - **Common Options**: Visual toggles for deep thinking, thinking summaries, Fast Mode, disable Hooks, disable AI attribution, LSP tools, Tool Search, new Init, no-flicker mode, subprocess credential scrubbing, and Agent Teams.
 - **Environment Variables**: Manage custom `env` key-value pairs with duplicate key detection and JSON syntax validation.
 - **Permissions**: Default permission mode, disable `bypassPermissions` toggle, allow / deny / ask rules, trusted directories, and recommended security presets.

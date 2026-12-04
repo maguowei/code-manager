@@ -51,6 +51,11 @@
               "description": "Optional timeout in seconds (default: 600; lowered to 30 on UserPromptSubmit and 10 on MessageDisplay)",
               "exclusiveMinimum": 0
             },
+            "onFailure": {
+              "type": "string",
+              "enum": ["continue", "block"],
+              "description": "Whether the action that triggered the hook goes ahead when the hook fails: it can't start, exits with a code other than 0 or 2, times out, or prints invalid JSON. \"block\" does what exit code 2 does on that event, and denies the request on PermissionRequest. Leaving it unset isn't always the same as \"continue\". No effect on Stop, SubagentStop, TaskCompleted, and TeammateIdle hooks, or when async or asyncRewake is set. Requires Claude Code v2.1.295 or later. See https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails"
+            },
             "async": {
               "type": "boolean",
               "description": "Run this hook asynchronously without blocking Claude Code"
@@ -192,6 +197,11 @@
               "description": "Optional timeout in seconds (default: 600; lowered to 30 on UserPromptSubmit and 10 on MessageDisplay)",
               "exclusiveMinimum": 0
             },
+            "onFailure": {
+              "type": "string",
+              "enum": ["continue", "block"],
+              "description": "Whether the action that triggered the hook goes ahead when the hook fails: the connection fails, the response status isn't 2xx, it times out, or the response body is invalid. \"block\" does what exit code 2 does on that event, and denies the request on PermissionRequest. No effect on Stop, SubagentStop, TaskCompleted, and TeammateIdle hooks. Requires Claude Code v2.1.295 or later. See https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails"
+            },
             "if": {
               "type": "string",
               "description": "Optional permission-rule-syntax filter. Evaluated only on tool-related events (PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied); on other events a hook with `if` set never runs. See https://code.claude.com/docs/en/hooks-guide#filter-hooks-with-matchers"
@@ -232,6 +242,11 @@
               "type": "number",
               "description": "Optional timeout in seconds (default: 600; lowered to 30 on UserPromptSubmit and 10 on MessageDisplay)",
               "exclusiveMinimum": 0
+            },
+            "onFailure": {
+              "type": "string",
+              "enum": ["continue", "block"],
+              "description": "Whether the action that triggered the hook goes ahead when the hook fails: the server isn't connected, the tool returns an error, it times out, or the output is invalid. \"block\" does what exit code 2 does on that event, and denies the request on PermissionRequest. No effect on Stop, SubagentStop, TaskCompleted, and TeammateIdle hooks. Requires Claude Code v2.1.328 or later. See https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails"
             },
             "if": {
               "type": "string",
@@ -1113,6 +1128,11 @@
           "type": "string",
           "description": "Launch the processes Claude Code starts from its own binary, such as the background service that hosts agent view sessions, through a corporate launcher given as an argv prefix like /opt/corp/launcher. Set it in the env block of user or managed settings, not as a shell export, so the detached background service inherits it; project and local settings cannot set it. Equivalent to the processWrapper setting, which requires Claude Code v2.1.210 or later; this variable takes precedence when both are set. The VS Code extension configures its own launcher separately through its claudeProcessWrapper setting. Ignored on Windows. Requires Claude Code v2.1.208 or later. See https://code.claude.com/docs/en/corporate-launcher"
         },
+        "CLAUDE_CODE_PROMPT_CACHE_TTL": {
+          "type": "string",
+          "enum": ["5m", "1h"],
+          "description": "Prompt cache TTL for the main conversation (interactive turns, -p runs, Agent SDK turns): 5m or 1h; other values are ignored. Takes precedence over the promptCacheTtl setting. 1h cache writes are billed at a higher rate. Requires Claude Code v2.1.242 or later. See https://code.claude.com/docs/en/prompt-caching#choose-the-ttl-yourself"
+        },
         "CLAUDE_CODE_PROPAGATE_TRACEPARENT": {
           "type": "string",
           "description": "Propagate the W3C traceparent header on API requests when using a custom ANTHROPIC_BASE_URL. See https://code.claude.com/docs/en/monitoring-usage#traces-beta",
@@ -1246,6 +1266,11 @@
         "CLAUDE_CODE_SUBAGENT_MODEL": {
           "type": "string",
           "description": "Override model used by subagents"
+        },
+        "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL": {
+          "type": "string",
+          "enum": ["5m", "1h"],
+          "description": "Prompt cache TTL for requests outside the main conversation (subagents, workflows, compaction, session titles): 5m or 1h; other values are ignored. Takes precedence over the subagentPromptCacheTtl setting. 1h cache writes are billed at a higher rate. Requires Claude Code v2.1.242 or later. See https://code.claude.com/docs/en/prompt-caching#choose-the-ttl-yourself"
         },
         "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": {
           "type": "string",
@@ -1856,7 +1881,7 @@
         }
       },
       "propertyNames": {
-        "pattern": "^[A-Z_][A-Z0-9_]*$"
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
       },
       "additionalProperties": {
         "type": "string",
@@ -1955,6 +1980,10 @@
           "enum": ["disable"],
           "description": "Set to \"disable\" to prevent auto mode from being activated. Removes `auto` from the Shift+Tab cycle and rejects `--permission-mode auto` at startup. Most useful in managed settings where users cannot override it. See https://code.claude.com/docs/en/permissions"
         },
+        "blockWritesOutsideWorkingDirectories": {
+          "type": "boolean",
+          "description": "When true, the Write, Edit, and NotebookEdit tools refuse paths outside the working directories in every permission mode, including bypassPermissions, apart from some of Claude Code's own files. Does not limit shell commands, MCP tools, or the programs hooks run; use sandboxing for those. A true in any settings file applies; false is the same as unset. Requires Claude Code v2.1.314 or later. See https://code.claude.com/docs/en/settings-reference#permissions-blockwritesoutsideworkingdirectories"
+        },
         "additionalDirectories": {
           "type": "array",
           "items": {
@@ -2010,6 +2039,16 @@
       "type": "string",
       "enum": ["low", "medium", "high", "xhigh"],
       "description": "Persist adaptive reasoning effort across sessions. Set to low, medium, high, or xhigh; max and ultracode are session-only and are not accepted in the settings file (use the CLAUDE_CODE_EFFORT_LEVEL environment variable or /effort for a session-only max). Effort is supported on Fable 5, Opus 4.8, Opus 4.7, Opus 4.6, and Sonnet 4.6, with xhigh sitting between high and max (added in v2.1.111). Defaults: Fable 5 and Opus 4.8 default to high; Opus 4.6 and Sonnet 4.6 default to high on all plans (Pro/Max raised from medium to high in v2.1.117); Opus 4.7 defaults to xhigh. Use /effort auto to reset to model default. Also configurable via CLAUDE_CODE_EFFORT_LEVEL environment variable. See https://code.claude.com/docs/en/model-config#adjust-effort-level"
+    },
+    "promptCacheTtl": {
+      "type": "string",
+      "enum": ["5m", "1h"],
+      "description": "Prompt cache TTL for the main conversation: 5m or 1h. The CLAUDE_CODE_PROMPT_CACHE_TTL environment variable takes precedence. 1h cache writes are billed at a higher rate. Requires Claude Code v2.1.242 or later. See https://code.claude.com/docs/en/settings-reference#promptcachettl"
+    },
+    "subagentPromptCacheTtl": {
+      "type": "string",
+      "enum": ["5m", "1h"],
+      "description": "Prompt cache TTL for subagents, workflows, compaction, and other requests outside the main conversation: 5m or 1h. The CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL environment variable takes precedence. 1h cache writes are billed at a higher rate. Requires Claude Code v2.1.242 or later. See https://code.claude.com/docs/en/settings-reference#subagentpromptcachettl"
     },
     "fastMode": {
       "type": "boolean",
@@ -2967,6 +3006,19 @@
             },
             "required": ["source", "pathPattern"],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "description": "Identifies the marketplace source type",
+                "const": "skills-dir"
+              }
+            },
+            "required": ["source"],
+            "additionalProperties": false,
+            "description": "Keeps skills-directory plugins (folders under ~/.claude/skills/ or a project's .claude/skills/ that carry a .claude-plugin/plugin.json) loading while an allowlist is set. Matches no marketplace. See https://code.claude.com/docs/en/plugins/org#keep-skills-directory-plugins-loading"
           }
         ]
       },
@@ -3680,6 +3732,19 @@
               }
             },
             "required": ["source", "pathPattern"]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Stops skills-directory plugins (folders under ~/.claude/skills/ or a project's .claude/skills/ that carry a .claude-plugin/plugin.json) from loading. Matches no marketplace. See https://code.claude.com/docs/en/plugins/org#blocklist-with-blockedmarketplaces",
+            "properties": {
+              "source": {
+                "type": "string",
+                "const": "skills-dir",
+                "description": "Block skills-directory plugins"
+              }
+            },
+            "required": ["source"]
           }
         ]
       }

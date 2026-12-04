@@ -1843,6 +1843,162 @@ describe("ProfileEditor", () => {
     expect(saved.settings.model).toBe("opus");
   });
 
+  describe("prompt cache TTL", () => {
+    function renderWithSettings(settings: Record<string, unknown>) {
+      const onSave = vi.fn();
+      renderEditor({
+        onSave,
+        profile: {
+          ...PROFILE_FIXTURE,
+          providerId: "custom:team-plan",
+          settings: { env: { ANTHROPIC_AUTH_TOKEN: "token" }, ...settings },
+        },
+      });
+      return onSave;
+    }
+
+    async function save(onSave: ReturnType<typeof vi.fn>) {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "保存" }));
+      });
+      return onSave.mock.calls[0][0];
+    }
+
+    function modeGroup() {
+      return screen.getByRole("group", { name: "缓存 TTL 配置方式" });
+    }
+
+    it("defaults to unified mode and writes both env keys", async () => {
+      const onSave = renderWithSettings({});
+
+      expect(within(modeGroup()).getByRole("button", { name: "统一" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(screen.queryByRole("combobox", { name: "主对话缓存 TTL" })).not.toBeInTheDocument();
+      expect(comboboxOptionNames("Prompt 缓存 TTL")).toEqual(["未设置", "5m", "1h"]);
+      expect(screen.getByText(/1h 缓存写入按更高费率计费/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Prompt 缓存 TTL 官方文档" })).toBeInTheDocument();
+
+      chooseComboboxOption("Prompt 缓存 TTL", "1h");
+
+      const saved = await save(onSave);
+      expect(saved.settings.env.CLAUDE_CODE_PROMPT_CACHE_TTL).toBe("1h");
+      expect(saved.settings.env.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL).toBe("1h");
+    });
+
+    it("opens in separate mode when the two values differ and saves each one", async () => {
+      const onSave = renderWithSettings({
+        env: {
+          ANTHROPIC_AUTH_TOKEN: "token",
+          CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
+          CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: "5m",
+        },
+      });
+
+      expect(within(modeGroup()).getByRole("button", { name: "分别" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(screen.getByRole("combobox", { name: "主对话缓存 TTL" })).toHaveTextContent("1h");
+      expect(screen.getByRole("combobox", { name: "Subagent 缓存 TTL" })).toHaveTextContent("5m");
+
+      chooseComboboxOption("Subagent 缓存 TTL", "未设置");
+
+      const saved = await save(onSave);
+      expect(saved.settings.env.CLAUDE_CODE_PROMPT_CACHE_TTL).toBe("1h");
+      expect(saved.settings.env).not.toHaveProperty("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL");
+    });
+
+    it("uses the main conversation value when switching from separate to unified", async () => {
+      const onSave = renderWithSettings({
+        env: {
+          ANTHROPIC_AUTH_TOKEN: "token",
+          CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
+          CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: "5m",
+        },
+      });
+
+      act(() => {
+        fireEvent.click(within(modeGroup()).getByRole("button", { name: "统一" }));
+      });
+      expect(screen.getByRole("combobox", { name: "Prompt 缓存 TTL" })).toHaveTextContent("1h");
+
+      const saved = await save(onSave);
+      expect(saved.settings.env.CLAUDE_CODE_PROMPT_CACHE_TTL).toBe("1h");
+      expect(saved.settings.env.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL).toBe("1h");
+    });
+
+    it("does not write anything when only toggling to separate mode", async () => {
+      const onSave = renderWithSettings({});
+      act(() => {
+        fireEvent.click(within(modeGroup()).getByRole("button", { name: "分别" }));
+      });
+      expect(screen.getByRole("combobox", { name: "主对话缓存 TTL" })).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Subagent 缓存 TTL" })).toBeInTheDocument();
+
+      const saved = await save(onSave);
+      // 仅切换展示模式不写入任何配置
+      expect(saved.settings).toEqual({ env: { ANTHROPIC_AUTH_TOKEN: "token" } });
+    });
+
+    it("switches to separate display when JSON edits make the values diverge", () => {
+      renderWithSettings({});
+      expect(screen.getByRole("combobox", { name: "Prompt 缓存 TTL" })).toBeInTheDocument();
+
+      const behaviorSection = switchSectionToJson("模型与行为");
+      fireEvent.change(within(behaviorSection).getByLabelText("config-preview-input"), {
+        target: {
+          value: JSON.stringify({ env: { CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: "1h" } }),
+        },
+      });
+      fireEvent.click(within(behaviorSection).getByRole("button", { name: "控件" }));
+
+      // 统一下拉不能藏掉与主对话不同的 Subagent 值
+      expect(within(modeGroup()).getByRole("button", { name: "分别" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(screen.getByRole("combobox", { name: "Subagent 缓存 TTL" })).toHaveTextContent("1h");
+    });
+
+    it("falls back to legacy top-level keys and migrates them to env on save", async () => {
+      const onSave = renderWithSettings({
+        promptCacheTtl: "1h",
+        subagentPromptCacheTtl: "5m",
+      });
+
+      expect(screen.getByRole("combobox", { name: "主对话缓存 TTL" })).toHaveTextContent("1h");
+      expect(screen.getByRole("combobox", { name: "Subagent 缓存 TTL" })).toHaveTextContent("5m");
+
+      act(() => {
+        fireEvent.click(within(modeGroup()).getByRole("button", { name: "统一" }));
+      });
+
+      const saved = await save(onSave);
+      expect(saved.settings.env.CLAUDE_CODE_PROMPT_CACHE_TTL).toBe("1h");
+      expect(saved.settings.env.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL).toBe("1h");
+      expect(saved.settings).not.toHaveProperty("promptCacheTtl");
+      expect(saved.settings).not.toHaveProperty("subagentPromptCacheTtl");
+    });
+
+    it("clears both layers when unified value is unset", async () => {
+      const onSave = renderWithSettings({
+        env: { ANTHROPIC_AUTH_TOKEN: "token", CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" },
+        promptCacheTtl: "5m",
+        subagentPromptCacheTtl: "5m",
+      });
+
+      chooseComboboxOption("Prompt 缓存 TTL", "未设置");
+
+      const saved = await save(onSave);
+      expect(saved.settings.env).not.toHaveProperty("CLAUDE_CODE_PROMPT_CACHE_TTL");
+      expect(saved.settings.env).not.toHaveProperty("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL");
+      expect(saved.settings).not.toHaveProperty("promptCacheTtl");
+      expect(saved.settings).not.toHaveProperty("subagentPromptCacheTtl");
+    });
+  });
+
   it("clears both effort layers when the level is unset", async () => {
     const onSave = vi.fn();
     renderEditor({

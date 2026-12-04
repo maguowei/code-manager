@@ -23,6 +23,8 @@ export interface SettingsFieldDefinition {
   defaultEnabled?: boolean;
   enabledValue?: string;
   envOnlyOptions?: string[];
+  // Prompt Cache TTL 字段所属请求桶：两者由 PromptCacheTtlField 合并渲染（支持统一 / 分别配置）
+  promptCacheTtlBucket?: "main" | "subagent";
   // 标记为模型字段:渲染为可输入下拉框,候选来自当前供应商的模型列表
   modelCombobox?: boolean;
   // 字段官方文档相对路径段，会拼接为 `${CLAUDE_CODE_DOCS_BASE_URL}/${docsLocale}/${docPath}`
@@ -41,6 +43,8 @@ export interface SettingsFieldDefinition {
   };
   options?: SettingsFieldOption[];
 }
+
+const PROMPT_CACHE_TTL_DOC_PATH = "prompt-caching#choose-the-ttl-yourself";
 
 export const PROFILE_SETTINGS_FORM_REGISTRY: SettingsFieldDefinition[] = [
   {
@@ -120,6 +124,44 @@ export const PROFILE_SETTINGS_FORM_REGISTRY: SettingsFieldDefinition[] = [
           en: "max",
         },
       },
+    ],
+  },
+  {
+    key: "promptCacheTtl",
+    section: "behavior",
+    kind: "select",
+    storage: "env-only",
+    envKey: "CLAUDE_CODE_PROMPT_CACHE_TTL",
+    legacyTopLevelKey: "promptCacheTtl",
+    promptCacheTtlBucket: "main",
+    docPath: PROMPT_CACHE_TTL_DOC_PATH,
+    label: {
+      zh: "主对话缓存 TTL",
+      en: "Main Conversation Cache TTL",
+    },
+    options: [
+      { value: "", label: { zh: "未设置", en: "Unset" } },
+      { value: "5m", label: { zh: "5m", en: "5m" } },
+      { value: "1h", label: { zh: "1h", en: "1h" } },
+    ],
+  },
+  {
+    key: "subagentPromptCacheTtl",
+    section: "behavior",
+    kind: "select",
+    storage: "env-only",
+    envKey: "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
+    legacyTopLevelKey: "subagentPromptCacheTtl",
+    promptCacheTtlBucket: "subagent",
+    docPath: PROMPT_CACHE_TTL_DOC_PATH,
+    label: {
+      zh: "Subagent 缓存 TTL",
+      en: "Subagent Cache TTL",
+    },
+    options: [
+      { value: "", label: { zh: "未设置", en: "Unset" } },
+      { value: "5m", label: { zh: "5m", en: "5m" } },
+      { value: "1h", label: { zh: "1h", en: "1h" } },
     ],
   },
   {
