@@ -65,6 +65,16 @@ Alternatively, download the installer for your platform from [Releases](https://
 > xattr -rd com.apple.quarantine /Applications/code-manager.app
 > ```
 
+### Command-Line Tool (CLI)
+
+Besides the desktop app, the repository ships `code-manager-cli` for listing and applying profiles, or launching Claude Code with a chosen profile. It requires a Rust toolchain:
+
+```bash
+cargo install --path src-tauri --bin code-manager-cli
+```
+
+See the [user manual](./docs/user-manual.md) section "Command-Line Tool (CLI)" for commands, name resolution, and exit codes.
+
 ### Nightly Builds
 
 Want to test the latest features before an official release? Nightly builds for macOS (`.dmg`), Linux (`.deb` / `.AppImage`), and Windows (`setup.exe`) are generated on every merge to `main` and published at [releases/download/nightly](https://github.com/maguowei/code-manager/releases/download/nightly). Versions include the commit short SHA (e.g. `1.6.0-nightly.ga1b2c3d`) for precise tracking.

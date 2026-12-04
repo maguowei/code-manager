@@ -162,6 +162,37 @@ Skills 对应 Claude Code 的自定义技能扩展，位于 `~/.claude/skills/<i
 - **敏感密钥防护**：若导入载荷中包含鉴权凭据，必须由用户显式勾选安全风险确认后才允许导入。从已有配置复制 Deep Link 时默认排除密钥。
 - **可靠排队机制**：连续调起多条链接时自动进入后台队列排队，页面切换不会丢失未确认的导入请求。
 
+### 命令行工具（CLI）
+
+除桌面界面外，Code Manager 提供 `code-manager-cli`，方便在终端中查看与切换配置。CLI 与桌面应用共用同一份配置注册表、`~/.claude/settings.json` 与跨进程写锁，两个进程同时操作不会互相覆盖。
+
+安装（需要 Rust 工具链）：
+
+```bash
+cargo install --path src-tauri --bin code-manager-cli
+```
+
+常用命令：
+
+```bash
+code-manager-cli list                          # 列出全部配置与当前绑定
+code-manager-cli current                       # 只输出当前绑定配置
+code-manager-cli apply "配置名"                 # 应用配置，等价于桌面端的「启用」
+code-manager-cli apply "配置名" --dry-run       # 只预览最终设置，不写文件
+code-manager-cli run "配置名" -- --resume       # 以指定配置启动 claude
+```
+
+- **名称解析**：按 ID、精确名称、忽略大小写名称依次匹配；重名时列出候选并以非 0 退出。
+- **应用配置**：`apply`（别名 `switch` / `use`）先合并供应商 `env` 与配置 `settings`，再原子写入 `~/.claude/settings.json` 并更新绑定。只影响之后新启动的 Claude Code 会话，不会热切换已在运行的会话。
+- **试运行**：`--dry-run` 打印目标文件路径与最终设置，同时提示当前设置漂移，不修改任何文件。
+- **临时启动**：`run` 把指定配置写入 launch settings 文件，并以 `claude --settings <路径>` 启动；`--` 之后的参数原样透传，claude 的退出码原样返回。它不会修改全局 `settings.json` 或绑定。
+- **脚本输出**：所有子命令都支持 `--json`，输出稳定字段结构，便于在脚本中消费。
+- **语言**：CLI 自有文案跟随 `LC_ALL` / `LC_MESSAGES` / `LANG`；中文环境输出中文，其余回退英文。
+- **退出码**：成功为 0；配置不存在、名称歧义、claude 未安装等错误写入 stderr 并以非 0 退出。
+
+> [!NOTE]
+> 通过 CLI 应用配置后，运行中的桌面应用会监听 `~/.claude/settings.json` 的变化，自动刷新配置页状态与托盘中的激活标记。
+
 ## 供应商 Provider
 
 所有供应商均为**内置只读**设计，仅包含标准的服务端点信息（`ANTHROPIC_BASE_URL`、模型名映射及必要的基础环境变量），不包含任何私有 API 密钥。

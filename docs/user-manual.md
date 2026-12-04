@@ -165,6 +165,37 @@ Import Claude configurations directly into Code Manager via custom system URLs u
 - **Secret Protection**: Payloads containing sensitive credentials require explicit user confirmation before importing. Copying deep links from existing profiles excludes secrets by default.
 - **Queueing**: Opening multiple deep links queues them sequentially, ensuring unconfirmed imports remain available across navigation.
 
+### Command-Line Tool (CLI)
+
+In addition to the desktop UI, Code Manager ships `code-manager-cli` for listing and switching profiles from a terminal. The CLI shares the same profile registry, `~/.claude/settings.json`, and cross-process write lock as the desktop app, so concurrent operations from both processes do not overwrite each other.
+
+Install (requires a Rust toolchain):
+
+```bash
+cargo install --path src-tauri --bin code-manager-cli
+```
+
+Common commands:
+
+```bash
+code-manager-cli list                          # List profiles and the active binding
+code-manager-cli current                       # Print the active profile only
+code-manager-cli apply "Profile name"          # Apply a profile, same as "Enable" in the app
+code-manager-cli apply "Profile name" --dry-run # Preview the resolved settings without writing
+code-manager-cli run "Profile name" -- --resume # Launch claude with the profile
+```
+
+- **Name resolution**: matches by ID, exact name, then case-insensitive name. Ambiguous names list the candidates and exit non-zero.
+- **Applying profiles**: `apply` (aliases `switch` / `use`) merges the provider `env` with the profile `settings`, atomically writes `~/.claude/settings.json`, and updates the binding. It affects only newly started Claude Code sessions; running sessions are not switched live.
+- **Dry run**: `--dry-run` prints the target path and resolved settings, warns about settings drift, and changes nothing.
+- **Ephemeral launch**: `run` writes a launch settings file for the chosen profile and starts `claude --settings <path>`. Arguments after `--` are passed through verbatim and claude's exit code is returned unchanged. The global `settings.json` and binding stay untouched.
+- **Scripting**: every subcommand supports `--json` for stable, script-friendly output.
+- **Language**: CLI messages follow `LC_ALL` / `LC_MESSAGES` / `LANG`; Chinese locales get Chinese, everything else falls back to English.
+- **Exit codes**: 0 on success; unknown profiles, ambiguous names, and a missing claude binary are written to stderr and exit non-zero.
+
+> [!NOTE]
+> After a CLI apply, a running desktop app detects the `~/.claude/settings.json` change and refreshes the Configurations page and the tray's active-profile marker automatically.
+
 ## Providers
 
 Providers are strictly **built-in and read-only**. They carry objective service endpoint configurations (`ANTHROPIC_BASE_URL`, model mappings, and default environment variables) without storing private credentials.
