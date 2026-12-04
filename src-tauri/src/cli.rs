@@ -11,7 +11,7 @@ use std::env;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde::Serialize;
 
-use crate::config::{self, ConfigRegistry};
+use crate::config::{self, ConfigProfile, ConfigRegistry};
 
 /// CLI 自有文案使用的 locale；不影响 JSON 输出的字段与值。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +25,15 @@ struct Messages {
     json_help: &'static str,
     list_about: &'static str,
     current_about: &'static str,
+    apply_about: &'static str,
+    profile_arg_help: &'static str,
+    dry_run_help: &'static str,
+    profile_not_found: &'static str,
+    ambiguous_prefix: &'static str,
+    applied: &'static str,
+    would_apply: &'static str,
+    target_label: &'static str,
+    settings_label: &'static str,
     error_prefix: &'static str,
     list_header: &'static str,
     no_profiles: &'static str,
@@ -42,6 +51,15 @@ const ZH: Messages = Messages {
     json_help: "输出稳定 JSON（不受语言环境影响）",
     list_about: "列出全部配置及当前绑定状态",
     current_about: "输出当前绑定的配置",
+    apply_about: "按名称或 ID 应用配置，写入 ~/.claude/settings.json",
+    profile_arg_help: "配置名称或 ID",
+    dry_run_help: "只展示将写入的内容，不修改文件",
+    profile_not_found: "未找到配置",
+    ambiguous_prefix: "配置名称不唯一，请改用 ID 或更精确的名称：",
+    applied: "已应用配置",
+    would_apply: "将应用配置",
+    target_label: "目标文件",
+    settings_label: "最终设置",
     error_prefix: "错误",
     list_header: "配置列表：",
     no_profiles: "暂无配置，请先在 Code Manager 中创建。",
@@ -60,6 +78,15 @@ const EN: Messages = Messages {
     json_help: "Print stable JSON (independent of locale)",
     list_about: "List all profiles and the active binding",
     current_about: "Print the active profile",
+    apply_about: "Apply a profile by name or ID, writing ~/.claude/settings.json",
+    profile_arg_help: "Profile name or ID",
+    dry_run_help: "Show what would be written without changing files",
+    profile_not_found: "Profile not found",
+    ambiguous_prefix: "Profile name is ambiguous; use an ID or a more precise name:",
+    applied: "Applied profile",
+    would_apply: "Would apply profile",
+    target_label: "Target",
+    settings_label: "Resolved settings",
     error_prefix: "error",
     list_header: "Profiles:",
     no_profiles: "No profiles yet. Create one in Code Manager first.",
@@ -119,6 +146,15 @@ enum Commands {
     List,
     /// 输出当前绑定的配置
     Current,
+    /// 按名称或 ID 应用配置
+    #[command(alias = "switch", alias = "use")]
+    Apply {
+        /// 配置名称或 ID
+        query: String,
+        /// 只展示将写入的内容，不修改文件
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 fn localized_command(locale: Locale) -> clap::Command {
@@ -128,6 +164,12 @@ fn localized_command(locale: Locale) -> clap::Command {
         .mut_arg("json", |arg| arg.help(messages.json_help))
         .mut_subcommand("list", |command| command.about(messages.list_about))
         .mut_subcommand("current", |command| command.about(messages.current_about))
+        .mut_subcommand("apply", |command| {
+            command
+                .about(messages.apply_about)
+                .mut_arg("query", |arg| arg.help(messages.profile_arg_help))
+                .mut_arg("dry_run", |arg| arg.help(messages.dry_run_help))
+        })
 }
 
 /// 进程入口；返回进程退出码。参数错误由 clap 直接打印并以非 0 退出。
@@ -146,6 +188,7 @@ pub fn run() -> i32 {
     let result = match cli.command {
         Commands::List => list(messages, locale, cli.json),
         Commands::Current => current(messages, locale, cli.json),
+        Commands::Apply { query, dry_run } => apply(messages, cli.json, &query, dry_run),
     };
 
     match result {
@@ -282,6 +325,126 @@ fn current(messages: &Messages, locale: Locale, json: bool) -> Result<(), String
     if settings_mismatch {
         println!("{}", messages.mismatch_warning);
     }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApplyOutput {
+    applied: bool,
+    profile_id: String,
+    name: String,
+    settings_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings: Option<serde_json::Value>,
+    settings_mismatch: bool,
+}
+
+enum ResolveFailure {
+    NotFound,
+    Ambiguous(Vec<String>),
+}
+
+/// 名称解析顺序：ID 精确匹配 -> 名称精确匹配 -> 名称忽略大小写匹配。
+/// 忽略大小写后仍命中多个时视为歧义，由调用方列出候选并退出。
+fn resolve_profile<'a>(
+    registry: &'a ConfigRegistry,
+    query: &str,
+) -> Result<&'a ConfigProfile, ResolveFailure> {
+    if let Some(profile) = registry.profiles.iter().find(|profile| profile.id == query) {
+        return Ok(profile);
+    }
+    if let Some(profile) = registry
+        .profiles
+        .iter()
+        .find(|profile| profile.name == query)
+    {
+        return Ok(profile);
+    }
+    let normalized = query.trim().to_lowercase();
+    let matches: Vec<&ConfigProfile> = registry
+        .profiles
+        .iter()
+        .filter(|profile| profile.name.trim().to_lowercase() == normalized)
+        .collect();
+    match matches.as_slice() {
+        [] => Err(ResolveFailure::NotFound),
+        [profile] => Ok(profile),
+        _ => Err(ResolveFailure::Ambiguous(
+            matches
+                .iter()
+                .map(|profile| format!("{} (id: {})", profile.name, profile.id))
+                .collect(),
+        )),
+    }
+}
+
+fn apply(messages: &Messages, json: bool, query: &str, dry_run: bool) -> Result<(), String> {
+    let registry = config::load_registry()?;
+    let profile = match resolve_profile(&registry, query) {
+        Ok(profile) => profile,
+        Err(ResolveFailure::NotFound) => {
+            return Err(format!("{} '{}'", messages.profile_not_found, query));
+        }
+        Err(ResolveFailure::Ambiguous(candidates)) => {
+            let mut message = messages.ambiguous_prefix.to_string();
+            for candidate in candidates {
+                message.push_str(&format!("\n  - {candidate}"));
+            }
+            return Err(message);
+        }
+    };
+    let profile_id = profile.id.clone();
+    let profile_name = profile.name.clone();
+    let settings_path = config::profile_settings_path()?
+        .to_string_lossy()
+        .to_string();
+    let settings_mismatch = config::detect_active_user_settings_mismatch(&registry).is_some();
+
+    if dry_run {
+        let resolved = config::resolve_profile_settings(profile)?;
+        if json {
+            return print_json(&ApplyOutput {
+                applied: false,
+                profile_id,
+                name: profile_name,
+                settings_path,
+                settings: Some(resolved),
+                settings_mismatch,
+            });
+        }
+        println!(
+            "{} {}  (id: {})",
+            messages.would_apply, profile_name, profile_id
+        );
+        println!("{}: {}", messages.target_label, settings_path);
+        println!("{}:", messages.settings_label);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&resolved).map_err(|error| error.to_string())?
+        );
+        if settings_mismatch {
+            println!("{}", messages.mismatch_warning);
+        }
+        return Ok(());
+    }
+
+    config::apply_profile_inner(profile_id.clone())?;
+    if json {
+        return print_json(&ApplyOutput {
+            applied: true,
+            profile_id,
+            name: profile_name,
+            settings_path,
+            settings: None,
+            settings_mismatch: false,
+        });
+    }
+    println!(
+        "{} {}  (id: {})",
+        messages.applied, profile_name, profile_id
+    );
+    println!("{}: {}", messages.target_label, settings_path);
     Ok(())
 }
 

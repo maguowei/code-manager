@@ -1447,7 +1447,7 @@ fn validate_settings_document(settings: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn resolve_profile_settings(profile: &ConfigProfile) -> Result<Value, String> {
+pub(crate) fn resolve_profile_settings(profile: &ConfigProfile) -> Result<Value, String> {
     let mut resolved = Value::Object(Map::new());
     let mut provider_resolved = false;
 
@@ -2099,7 +2099,7 @@ async fn execute_model_test_request(request: ModelTestRequest) -> Result<ModelTe
     Ok(result)
 }
 
-fn profile_settings_path() -> Result<PathBuf, String> {
+pub(crate) fn profile_settings_path() -> Result<PathBuf, String> {
     get_user_settings_path()
 }
 
