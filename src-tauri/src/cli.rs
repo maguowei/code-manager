@@ -26,12 +26,17 @@ struct Messages {
     list_about: &'static str,
     current_about: &'static str,
     apply_about: &'static str,
+    run_about: &'static str,
     profile_arg_help: &'static str,
     dry_run_help: &'static str,
+    run_args_help: &'static str,
     profile_not_found: &'static str,
     ambiguous_prefix: &'static str,
     applied: &'static str,
     would_apply: &'static str,
+    launching: &'static str,
+    claude_not_found: &'static str,
+    wait_claude_failed: &'static str,
     target_label: &'static str,
     settings_label: &'static str,
     error_prefix: &'static str,
@@ -52,12 +57,17 @@ const ZH: Messages = Messages {
     list_about: "列出全部配置及当前绑定状态",
     current_about: "输出当前绑定的配置",
     apply_about: "按名称或 ID 应用配置，写入 ~/.claude/settings.json",
+    run_about: "用指定配置启动 claude，不改变全局绑定",
     profile_arg_help: "配置名称或 ID",
     dry_run_help: "只展示将写入的内容，不修改文件",
+    run_args_help: "透传给 claude 的参数（`--` 之后原样传递）",
     profile_not_found: "未找到配置",
     ambiguous_prefix: "配置名称不唯一，请改用 ID 或更精确的名称：",
     applied: "已应用配置",
     would_apply: "将应用配置",
+    launching: "使用配置启动 claude",
+    claude_not_found: "未找到 claude CLI，请确认 Claude Code 已安装并可在 PATH 中访问",
+    wait_claude_failed: "等待 claude 退出失败",
     target_label: "目标文件",
     settings_label: "最终设置",
     error_prefix: "错误",
@@ -79,12 +89,17 @@ const EN: Messages = Messages {
     list_about: "List all profiles and the active binding",
     current_about: "Print the active profile",
     apply_about: "Apply a profile by name or ID, writing ~/.claude/settings.json",
+    run_about: "Launch claude with a profile without changing the global binding",
     profile_arg_help: "Profile name or ID",
     dry_run_help: "Show what would be written without changing files",
+    run_args_help: "Arguments passed through to claude (everything after `--`)",
     profile_not_found: "Profile not found",
     ambiguous_prefix: "Profile name is ambiguous; use an ID or a more precise name:",
     applied: "Applied profile",
     would_apply: "Would apply profile",
+    launching: "Launching claude with profile",
+    claude_not_found: "claude CLI not found; make sure Claude Code is installed and on PATH",
+    wait_claude_failed: "Failed to wait for claude to exit",
     target_label: "Target",
     settings_label: "Resolved settings",
     error_prefix: "error",
@@ -155,6 +170,14 @@ enum Commands {
         #[arg(long)]
         dry_run: bool,
     },
+    /// 用指定配置启动 claude，不改变全局绑定
+    Run {
+        /// 配置名称或 ID
+        query: String,
+        /// 透传给 claude 的参数（`--` 之后的参数原样传递）
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 fn localized_command(locale: Locale) -> clap::Command {
@@ -169,6 +192,12 @@ fn localized_command(locale: Locale) -> clap::Command {
                 .about(messages.apply_about)
                 .mut_arg("query", |arg| arg.help(messages.profile_arg_help))
                 .mut_arg("dry_run", |arg| arg.help(messages.dry_run_help))
+        })
+        .mut_subcommand("run", |command| {
+            command
+                .about(messages.run_about)
+                .mut_arg("query", |arg| arg.help(messages.profile_arg_help))
+                .mut_arg("args", |arg| arg.help(messages.run_args_help))
         })
 }
 
@@ -186,13 +215,16 @@ pub fn run() -> i32 {
     };
 
     let result = match cli.command {
-        Commands::List => list(messages, locale, cli.json),
-        Commands::Current => current(messages, locale, cli.json),
-        Commands::Apply { query, dry_run } => apply(messages, cli.json, &query, dry_run),
+        Commands::List => list(messages, locale, cli.json).map(|()| 0),
+        Commands::Current => current(messages, locale, cli.json).map(|()| 0),
+        Commands::Apply { query, dry_run } => {
+            apply(messages, cli.json, &query, dry_run).map(|()| 0)
+        }
+        Commands::Run { query, args } => run_profile(messages, cli.json, &query, &args),
     };
 
     match result {
-        Ok(()) => 0,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("{}: {}", messages.error_prefix, error);
             1
@@ -383,16 +415,7 @@ fn apply(messages: &Messages, json: bool, query: &str, dry_run: bool) -> Result<
     let registry = config::load_registry()?;
     let profile = match resolve_profile(&registry, query) {
         Ok(profile) => profile,
-        Err(ResolveFailure::NotFound) => {
-            return Err(format!("{} '{}'", messages.profile_not_found, query));
-        }
-        Err(ResolveFailure::Ambiguous(candidates)) => {
-            let mut message = messages.ambiguous_prefix.to_string();
-            for candidate in candidates {
-                message.push_str(&format!("\n  - {candidate}"));
-            }
-            return Err(message);
-        }
+        Err(failure) => return Err(resolve_failure_message(messages, query, failure)),
     };
     let profile_id = profile.id.clone();
     let profile_name = profile.name.clone();
@@ -446,6 +469,74 @@ fn apply(messages: &Messages, json: bool, query: &str, dry_run: bool) -> Result<
     );
     println!("{}: {}", messages.target_label, settings_path);
     Ok(())
+}
+
+fn resolve_failure_message(messages: &Messages, query: &str, failure: ResolveFailure) -> String {
+    match failure {
+        ResolveFailure::NotFound => format!("{} '{}'", messages.profile_not_found, query),
+        ResolveFailure::Ambiguous(candidates) => {
+            let mut message = messages.ambiguous_prefix.to_string();
+            for candidate in candidates {
+                message.push_str(&format!("\n  - {candidate}"));
+            }
+            message
+        }
+    }
+}
+
+/// 用指定配置启动 claude：只写 launch settings 文件并透传参数，
+/// 不修改全局 `~/.claude/settings.json` 与注册表绑定。
+fn run_profile(
+    messages: &Messages,
+    json: bool,
+    query: &str,
+    claude_args: &[String],
+) -> Result<i32, String> {
+    let (profile_name, profile_id, settings_path) = {
+        // 准备 launch 文件需要在锁内读取一致的注册表；启动 claude 前就释放锁，
+        // 避免交互式会话期间长期占用配置写锁。
+        let _lock = crate::utils::lock_config()?;
+        let registry = config::load_registry()?;
+        let profile = match resolve_profile(&registry, query) {
+            Ok(profile) => profile,
+            Err(failure) => return Err(resolve_failure_message(messages, query, failure)),
+        };
+        let profile_id = profile.id.clone();
+        let profile_name = profile.name.clone();
+        let payload = config::prepare_profile_launch_in_registry(&registry, &profile_id)?;
+        (profile_name, profile_id, payload.settings_path)
+    };
+
+    if json {
+        let header = serde_json::json!({
+            "profileId": profile_id,
+            "name": profile_name,
+            "settingsPath": settings_path,
+        });
+        println!(
+            "{}",
+            serde_json::to_string(&header).map_err(|error| error.to_string())?
+        );
+    } else {
+        println!(
+            "{} {}  (id: {})",
+            messages.launching, profile_name, profile_id
+        );
+    }
+
+    let mut args = Vec::with_capacity(claude_args.len() + 2);
+    args.push("--settings".to_string());
+    args.push(settings_path);
+    args.extend(claude_args.iter().cloned());
+
+    let mut child = crate::claude_cli::spawn_interactive(&args).map_err(|error| match error {
+        crate::claude_cli::ClaudeCliError::NotFound => messages.claude_not_found.to_string(),
+        other => other.to_string(),
+    })?;
+    let status = child
+        .wait()
+        .map_err(|error| format!("{}: {}", messages.wait_claude_failed, error))?;
+    Ok(status.code().unwrap_or(1))
 }
 
 fn profile_summaries(

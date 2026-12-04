@@ -2791,7 +2791,7 @@ fn build_env_only_json(resolved: &Value) -> Result<String, String> {
 
 /// 不加锁的内部实现：在已加载 registry 中按 id 解析配置，落盘完整 settings 并返回启动载荷。
 /// 调用方负责持有 `lock_config()`，以复用既有「持锁调用内部 helper」的测试与并发约定。
-fn prepare_profile_launch_in_registry(
+pub(crate) fn prepare_profile_launch_in_registry(
     registry: &ConfigRegistry,
     id: &str,
 ) -> Result<ProfileLaunchPayload, String> {

@@ -34,6 +34,17 @@ pub(crate) fn run(args: &[String]) -> Result<Output, ClaudeCliError> {
     command.output().map_err(ClaudeCliError::Spawn)
 }
 
+/// 启动交互式 claude：把 stdin/stdout/stderr 交给当前终端，供 `run` 子命令使用。
+pub(crate) fn spawn_interactive(args: &[String]) -> Result<std::process::Child, ClaudeCliError> {
+    let mut command = build_command(args)?;
+    command
+        .stdin(std::process::Stdio::inherit())
+        .stdout(std::process::Stdio::inherit())
+        .stderr(std::process::Stdio::inherit())
+        .spawn()
+        .map_err(ClaudeCliError::Spawn)
+}
+
 pub(crate) async fn run_with_timeout(
     args: &[String],
     timeout: Duration,
