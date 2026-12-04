@@ -828,6 +828,17 @@ pub(crate) fn detect_active_user_settings_mismatch(
     })
 }
 
+/// 判断任意配置的解析结果与磁盘上的 `~/.claude/settings.json` 是否一致。
+///
+/// 与 [`detect_active_user_settings_mismatch`] 不同，这里不依赖绑定关系，
+/// 用于 `apply --dry-run` 判断「应用这份配置会不会改变现有文件」。
+/// 文件缺失、读取或解析失败时返回 `false`：应用会新建或覆盖该文件。
+pub(crate) fn resolved_settings_match_user_settings(resolved: &Value) -> bool {
+    read_user_settings_document()
+        .map(|(settings, _, _)| settings_equivalent(resolved, &settings))
+        .unwrap_or(false)
+}
+
 fn read_user_settings_document() -> Result<(Value, u64, u64), String> {
     let path = get_user_settings_path()?;
     let metadata = fs::symlink_metadata(&path)

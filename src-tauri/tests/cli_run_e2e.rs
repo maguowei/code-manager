@@ -103,11 +103,16 @@ fn run_uses_profile_without_touching_global_state() {
 
     let text = stdout(&output);
     assert!(
-        text.contains("Launching claude with profile Demo"),
-        "stdout: {text}"
+        !text.contains("Launching claude"),
+        "stdout 应完整留给 claude 本身，启动信息走 stderr：{text}"
     );
     assert!(text.contains("ARGS:--settings"), "stdout: {text}");
     assert!(text.contains("--foo bar"), "stdout: {text}");
+    assert!(
+        stderr(&output).contains("Launching claude with profile Demo"),
+        "stderr: {}",
+        stderr(&output)
+    );
 
     // launch settings 文件包含解析后的配置
     let launch_path = env
@@ -130,6 +135,35 @@ fn run_uses_profile_without_touching_global_state() {
     )
     .unwrap();
     assert!(registry["bindings"].get("userProfileId").is_none());
+}
+
+#[test]
+#[serial]
+fn run_json_header_goes_to_stderr() {
+    let env = IntegrationEnv::new("cli-run-json");
+    seed_registry(&env, None);
+    fake_claude(&env);
+
+    let output = run_cli(
+        &env,
+        &["--json", "run", "Demo"],
+        Some(&env.root.join("fake-bin")),
+        "en_US.UTF-8",
+    );
+    assert_eq!(output.status.code(), Some(7), "stderr: {}", stderr(&output));
+
+    let text = stdout(&output);
+    assert!(text.contains("ARGS:"), "stdout 应保留 claude 输出: {text}");
+    assert!(
+        !text.contains("\"profileId\""),
+        "stdout 不应混入 CLI 头部: {text}"
+    );
+
+    let header: Value =
+        serde_json::from_str(stderr(&output).trim()).expect("stderr 应是一行 JSON 头部");
+    assert_eq!(header["profileId"], "p-demo");
+    assert_eq!(header["name"], "Demo");
+    assert!(header["settingsPath"].as_str().is_some());
 }
 
 #[test]

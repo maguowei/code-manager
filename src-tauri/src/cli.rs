@@ -47,6 +47,7 @@ struct Messages {
     last_applied_label: &'static str,
     never_applied: &'static str,
     mismatch_warning: &'static str,
+    overwrites_warning: &'static str,
     not_bound: &'static str,
     dangling_binding: &'static str,
 }
@@ -79,6 +80,7 @@ const ZH: Messages = Messages {
     never_applied: "从未",
     mismatch_warning:
         "警告：当前绑定配置与 ~/.claude/settings.json 不一致，可在 Code Manager 中重新应用或接管。",
+    overwrites_warning: "警告：目标配置与当前 ~/.claude/settings.json 不一致，应用会覆盖现有内容。",
     not_bound: "当前没有绑定任何配置",
     dangling_binding: "当前绑定的配置不存在",
 };
@@ -111,6 +113,8 @@ const EN: Messages = Messages {
     never_applied: "never",
     mismatch_warning:
         "Warning: the active profile differs from ~/.claude/settings.json; re-apply or import it in Code Manager.",
+    overwrites_warning:
+        "Warning: the target profile differs from the current ~/.claude/settings.json; applying will overwrite it.",
     not_bound: "No profile is currently bound",
     dangling_binding: "The bound profile no longer exists",
 };
@@ -369,7 +373,9 @@ struct ApplyOutput {
     settings_path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     settings: Option<serde_json::Value>,
-    settings_mismatch: bool,
+    /// 目标配置的解析结果与磁盘上的 settings.json 是否不同。
+    /// `--dry-run` 时表示「应用会覆盖现有内容」，正式应用时表示「本次写入改变了文件」。
+    settings_changed: bool,
 }
 
 enum ResolveFailure {
@@ -422,10 +428,12 @@ fn apply(messages: &Messages, json: bool, query: &str, dry_run: bool) -> Result<
     let settings_path = config::profile_settings_path()?
         .to_string_lossy()
         .to_string();
-    let settings_mismatch = config::detect_active_user_settings_mismatch(&registry).is_some();
+    let resolved = config::resolve_profile_settings(profile)?;
+    // 与磁盘现状比较的是「目标配置」，而不是当前绑定配置：
+    // 提示的是这次应用会不会覆盖现有内容。
+    let settings_changed = !config::resolved_settings_match_user_settings(&resolved);
 
     if dry_run {
-        let resolved = config::resolve_profile_settings(profile)?;
         if json {
             return print_json(&ApplyOutput {
                 applied: false,
@@ -433,7 +441,7 @@ fn apply(messages: &Messages, json: bool, query: &str, dry_run: bool) -> Result<
                 name: profile_name,
                 settings_path,
                 settings: Some(resolved),
-                settings_mismatch,
+                settings_changed,
             });
         }
         println!(
@@ -446,8 +454,8 @@ fn apply(messages: &Messages, json: bool, query: &str, dry_run: bool) -> Result<
             "{}",
             serde_json::to_string_pretty(&resolved).map_err(|error| error.to_string())?
         );
-        if settings_mismatch {
-            println!("{}", messages.mismatch_warning);
+        if settings_changed {
+            println!("{}", messages.overwrites_warning);
         }
         return Ok(());
     }
@@ -460,7 +468,7 @@ fn apply(messages: &Messages, json: bool, query: &str, dry_run: bool) -> Result<
             name: profile_name,
             settings_path,
             settings: None,
-            settings_mismatch: false,
+            settings_changed,
         });
     }
     println!(
@@ -507,18 +515,20 @@ fn run_profile(
         (profile_name, profile_id, payload.settings_path)
     };
 
+    // 头部信息一律走 stderr：claude 以交互方式继承 stdout/stderr，
+    // stdout 必须完整留给 claude 自己的输出，否则 `--json` 会被交互内容污染。
     if json {
         let header = serde_json::json!({
             "profileId": profile_id,
             "name": profile_name,
             "settingsPath": settings_path,
         });
-        println!(
+        eprintln!(
             "{}",
             serde_json::to_string(&header).map_err(|error| error.to_string())?
         );
     } else {
-        println!(
+        eprintln!(
             "{} {}  (id: {})",
             messages.launching, profile_name, profile_id
         );

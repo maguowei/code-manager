@@ -187,8 +187,8 @@ code-manager-cli run "Profile name" -- --resume # Launch claude with the profile
 
 - **Name resolution**: matches by ID, exact name, then case-insensitive name. Ambiguous names list the candidates and exit non-zero.
 - **Applying profiles**: `apply` (aliases `switch` / `use`) merges the provider `env` with the profile `settings`, atomically writes `~/.claude/settings.json`, and updates the binding. It affects only newly started Claude Code sessions; running sessions are not switched live.
-- **Dry run**: `--dry-run` prints the target path and resolved settings, warns about settings drift, and changes nothing.
-- **Ephemeral launch**: `run` writes a launch settings file for the chosen profile and starts `claude --settings <path>`. Arguments after `--` are passed through verbatim and claude's exit code is returned unchanged. The global `settings.json` and binding stay untouched.
+- **Dry run**: `--dry-run` prints the target path and resolved settings, and warns when the target profile differs from the current `~/.claude/settings.json` (applying would overwrite it). Nothing is changed.
+- **Ephemeral launch**: `run` writes a launch settings file for the chosen profile and starts `claude --settings <path>`. Arguments after `--` are passed through verbatim and claude's exit code is returned unchanged. The global `settings.json` and binding stay untouched. Launch information (including the `--json` header) goes to stderr, leaving stdout entirely to claude.
 - **Scripting**: every subcommand supports `--json` for stable, script-friendly output.
 - **Language**: CLI messages follow `LC_ALL` / `LC_MESSAGES` / `LANG`; Chinese locales get Chinese, everything else falls back to English.
 - **Exit codes**: 0 on success; unknown profiles, ambiguous names, and a missing claude binary are written to stderr and exit non-zero.

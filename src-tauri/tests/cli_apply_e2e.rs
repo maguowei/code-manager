@@ -190,6 +190,73 @@ fn apply_dry_run_does_not_change_files() {
 
 #[test]
 #[serial]
+fn apply_dry_run_compares_target_profile_with_disk() {
+    let env = IntegrationEnv::new("cli-apply-dry-run-target");
+    seed_registry(&env, demo_profiles(), Some("p-backup"));
+    // 磁盘内容与已绑定配置 p-backup 完全一致
+    env.write_claude_file("settings.json", r#"{"model":"claude-sonnet-4-5"}"#);
+
+    // 目标配置与磁盘不同：应提示应用会覆盖现有内容
+    let different = run_cli(
+        &env,
+        &["apply", "Demo", "--dry-run", "--json"],
+        "en_US.UTF-8",
+    );
+    assert!(different.status.success(), "stderr: {}", stderr(&different));
+    let value: Value = serde_json::from_str(&stdout(&different)).expect("应输出 JSON");
+    assert_eq!(value["profileId"], "p-demo");
+    assert_eq!(
+        value["settingsChanged"], true,
+        "目标配置与磁盘不一致时应报告 settingsChanged"
+    );
+
+    // 目标配置与磁盘一致：不应提示覆盖
+    let same = run_cli(
+        &env,
+        &["apply", "Backup", "--dry-run", "--json"],
+        "en_US.UTF-8",
+    );
+    assert!(same.status.success(), "stderr: {}", stderr(&same));
+    let value: Value = serde_json::from_str(&stdout(&same)).expect("应输出 JSON");
+    assert_eq!(value["profileId"], "p-backup");
+    assert_eq!(
+        value["settingsChanged"], false,
+        "目标配置与磁盘一致时不应报告 settingsChanged"
+    );
+
+    assert_eq!(
+        fs::read_to_string(env.claude_dir().join("settings.json")).unwrap(),
+        r#"{"model":"claude-sonnet-4-5"}"#,
+        "dry-run 不应改写现有 settings.json"
+    );
+}
+
+#[test]
+#[serial]
+fn apply_json_reports_whether_settings_changed() {
+    let env = IntegrationEnv::new("cli-apply-changed");
+    seed_registry(&env, demo_profiles(), None);
+
+    let first = run_cli(&env, &["apply", "Demo", "--json"], "en_US.UTF-8");
+    assert!(first.status.success(), "stderr: {}", stderr(&first));
+    let value: Value = serde_json::from_str(&stdout(&first)).expect("应输出 JSON");
+    assert_eq!(value["applied"], true);
+    assert_eq!(
+        value["settingsChanged"], true,
+        "首次应用会创建 settings.json"
+    );
+
+    let second = run_cli(&env, &["apply", "Demo", "--json"], "en_US.UTF-8");
+    assert!(second.status.success(), "stderr: {}", stderr(&second));
+    let value: Value = serde_json::from_str(&stdout(&second)).expect("应输出 JSON");
+    assert_eq!(
+        value["settingsChanged"], false,
+        "重复应用同一配置时内容未变"
+    );
+}
+
+#[test]
+#[serial]
 fn concurrent_apply_keeps_settings_and_binding_consistent() {
     let env = IntegrationEnv::new("cli-apply-concurrent");
     seed_registry(&env, demo_profiles(), None);

@@ -1080,8 +1080,18 @@ pub fn rebuild_tray_menu(app_handle: &AppHandle, state: Option<&ConfigRegistry>)
 }
 
 /// 主托盘刷新入口：从磁盘重读注册表并只重建主托盘。
+///
+/// 读注册表时持有配置写锁：`apply` 先写 `settings.json`、后更新注册表绑定，
+/// watcher 事件往往落在两步之间；不加锁可能读到旧绑定，而注册表目录不在
+/// watcher 监听范围内，不会补发第二次事件。
 pub fn rebuild_main_tray_only(app_handle: &AppHandle) {
-    let state = load_registry_or_default();
+    let state = match crate::utils::lock_config() {
+        Ok(_guard) => load_registry_or_default(),
+        Err(error) => {
+            crate::logging::log_command_error("tray.rebuild", &error.to_string());
+            load_registry_or_default()
+        }
+    };
     rebuild_main_tray(app_handle, &state);
 }
 

@@ -162,6 +162,43 @@ fn current_prints_the_bound_profile() {
 
 #[test]
 #[serial]
+fn list_and_current_handle_empty_registry() {
+    let env = IntegrationEnv::new("cli-empty-registry");
+    seed_registry(&env, json!([]), None);
+
+    let json_output = run_cli(&env, &["list", "--json"], "en_US.UTF-8");
+    assert!(
+        json_output.status.success(),
+        "stderr: {}",
+        stderr(&json_output)
+    );
+    let value: Value = serde_json::from_str(&stdout(&json_output)).expect("应输出合法 JSON");
+    assert!(
+        value.get("activeProfileId").is_none(),
+        "无绑定时不应输出 activeProfileId: {value}"
+    );
+    assert_eq!(value["settingsMismatch"], false);
+    assert_eq!(value["profiles"], json!([]));
+
+    let text = run_cli(&env, &["list"], "zh_CN.UTF-8");
+    assert!(text.status.success(), "stderr: {}", stderr(&text));
+    assert!(
+        stdout(&text).contains("暂无配置"),
+        "stdout: {}",
+        stdout(&text)
+    );
+
+    let current = run_cli(&env, &["current"], "en_US.UTF-8");
+    assert_eq!(current.status.code(), Some(1));
+    assert!(
+        stderr(&current).contains("No profile is currently bound"),
+        "stderr: {}",
+        stderr(&current)
+    );
+}
+
+#[test]
+#[serial]
 fn list_json_reports_settings_mismatch() {
     let env = IntegrationEnv::new("cli-list-mismatch");
     seed_registry(&env, demo_profiles(), Some("p-demo"));

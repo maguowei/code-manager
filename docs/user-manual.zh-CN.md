@@ -184,8 +184,8 @@ code-manager-cli run "配置名" -- --resume       # 以指定配置启动 claud
 
 - **名称解析**：按 ID、精确名称、忽略大小写名称依次匹配；重名时列出候选并以非 0 退出。
 - **应用配置**：`apply`（别名 `switch` / `use`）先合并供应商 `env` 与配置 `settings`，再原子写入 `~/.claude/settings.json` 并更新绑定。只影响之后新启动的 Claude Code 会话，不会热切换已在运行的会话。
-- **试运行**：`--dry-run` 打印目标文件路径与最终设置，同时提示当前设置漂移，不修改任何文件。
-- **临时启动**：`run` 把指定配置写入 launch settings 文件，并以 `claude --settings <路径>` 启动；`--` 之后的参数原样透传，claude 的退出码原样返回。它不会修改全局 `settings.json` 或绑定。
+- **试运行**：`--dry-run` 打印目标文件路径与最终设置；目标配置与当前 `~/.claude/settings.json` 不一致时提示会覆盖现有内容。整个过程不修改任何文件。
+- **临时启动**：`run` 把指定配置写入 launch settings 文件，并以 `claude --settings <路径>` 启动；`--` 之后的参数原样透传，claude 的退出码原样返回。它不会修改全局 `settings.json` 或绑定。启动信息（含 `--json` 头部）写入 stderr，stdout 完整留给 claude 本身。
 - **脚本输出**：所有子命令都支持 `--json`，输出稳定字段结构，便于在脚本中消费。
 - **语言**：CLI 自有文案跟随 `LC_ALL` / `LC_MESSAGES` / `LANG`；中文环境输出中文，其余回退英文。
 - **退出码**：成功为 0；配置不存在、名称歧义、claude 未安装等错误写入 stderr 并以非 0 退出。
