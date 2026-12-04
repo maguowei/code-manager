@@ -16,7 +16,7 @@ _Avoid_: 预设/preset、渠道、服务商、模型源
 
 **应用(Apply)**:
 把[配置](#配置profile)解析为最终设置、原子写入 `~/.claude/settings.json`,并在注册表记录[绑定](#绑定binding)的动作。仅预览合并结果、不落盘的是另一回事。
-_Avoid_: 激活、保存、部署、切换(切换只是在 UI 选中另一份配置,不等于应用)
+_Avoid_: 激活、保存、部署、切换(切换只是在 UI 选中另一份配置,不等于应用)。例外:CLI 子命令别名 `switch` 属于命令行习惯用法,不改变 Apply 语义
 
 **绑定(Binding)**:
 注册表中记录「当前哪份[配置](#配置profile)挂在 `~/.claude/settings.json` 上」的持久关联(`bindings.user_profile_id`)。被绑定配置被修改时会重新[应用](#应用apply)。
