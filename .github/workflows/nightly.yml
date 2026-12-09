@@ -53,7 +53,7 @@ jobs:
       # 手动触发才走轻量前置；CI 路径下 push/PR 已在 ci.yml 里执行相同检查。
       - name: actionlint workflow 校验（仅手动触发）
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        uses: reviewdog/action-actionlint@ae857e78c1b42b3d0a49637181b09d3d56d402b4 # v1.84.1
+        uses: reviewdog/action-actionlint@21b0d2b49e827194ccb5d015624c00b5a84c093b # v1.85.0
         with:
           reporter: local
           # local reporter 没有 diff 来源，需关闭按 diff 过滤，否则报 "diff command is empty"
@@ -94,7 +94,7 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: 安装 Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: pnpm
@@ -180,7 +180,7 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: 安装 Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: pnpm
@@ -282,7 +282,7 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: 安装 Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: pnpm
