@@ -429,7 +429,7 @@ The update card displays the current version and release channel:
 - Manual **Check for Updates** button to download, verify, and restart with one click.
 - Silent startup checks notify you via non-intrusive toast messages.
 - Packages are verified against official minisign cryptographic signatures.
-- Homebrew users can continue using `brew upgrade`; in-app and Homebrew versions automatically align on subsequent checks.
+- The Homebrew cask declares `auto_updates`: a plain `brew upgrade` skips Code Manager and leaves updates to the in-app updater. Run `brew upgrade --greedy code-manager` to upgrade through Homebrew anyway; the version shown by `brew info` may lag behind the actual app version after an in-app update.
 
 ## Local Data and Privacy
 

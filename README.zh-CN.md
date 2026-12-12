@@ -96,7 +96,7 @@ cargo install --path src-tauri --bin code-manager-cli
 
 应用内置启动检查更新机制：
 - 启动时静默检查新版本，发现后可在「设置 → 应用更新」中一键下载并安装，安装后自动重启。
-- 通过 Homebrew 安装的用户可继续使用 `brew upgrade` 升级；应用内更新后，Homebrew 记录的版本会在下一次升级时自动对齐。
+- Homebrew cask 已声明 `auto_updates`，普通的 `brew upgrade` 会跳过 Code Manager，由应用内更新负责升级；如仍想通过 Homebrew 升级，可执行 `brew upgrade --greedy code-manager`。
 
 ## 快速使用
 

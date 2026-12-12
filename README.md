@@ -96,7 +96,7 @@ Nightly builds are **not signed or notarized**:
 
 The app includes built-in update checks on launch:
 - When an update is detected, download and install with one click under **Settings → App Update**, followed by an automatic restart.
-- Homebrew users can continue using `brew upgrade`; in-app updates automatically align with Homebrew on the next upgrade.
+- The Homebrew cask declares `auto_updates`, so a plain `brew upgrade` skips Code Manager and in-app updates take over. To upgrade through Homebrew anyway, run `brew upgrade --greedy code-manager`.
 
 ## Quick Start
 
