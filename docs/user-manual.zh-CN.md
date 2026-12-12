@@ -426,7 +426,7 @@ Code Manager 默认常驻系统托盘（macOS 菜单栏），分为两大区域�
 - 提供手动「检查更新」按钮，发现新版支持一键下载、安全替换并自动重启。
 - 启动时执行静默检测，发现更新时仅通过温和的 Toast 弹窗提醒，不打扰当前工作。
 - 全量更新包基于 minisign 签名技术确保分发安全。
-- 通过 Homebrew 安装的用户可继续沿用 `brew upgrade`，应用内升级与 Homebrew 元数据在下次更新时自动保持同步。
+- Homebrew cask 已声明 `auto_updates`：普通的 `brew upgrade` 会跳过 Code Manager，交由应用内更新处理；如需通过 Homebrew 升级可执行 `brew upgrade --greedy code-manager`。应用内升级后，`brew info` 显示的版本可能落后于实际版本。
 
 ## 本地数据与隐私
 
