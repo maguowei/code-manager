@@ -1,5 +1,12 @@
-export type SettingsFieldKind = "text" | "select" | "checkbox";
+export type SettingsFieldKind = "text" | "select" | "checkbox" | "number";
 export type SettingsFieldStorage = "top-level" | "top-level-or-env" | "env-only";
+
+/** 数值字段的取值范围约束（对应 JSON Schema 的 minimum / maximum） */
+export interface SettingsFieldNumberRange {
+  min?: number;
+  max?: number;
+  step?: number;
+}
 
 export interface SettingsFieldOption {
   value: string;
@@ -27,6 +34,8 @@ export interface SettingsFieldDefinition {
   promptCacheTtlBucket?: "main" | "subagent";
   // 标记为模型字段:渲染为可输入下拉框,候选来自当前供应商的模型列表
   modelCombobox?: boolean;
+  // 数值字段（kind: "number"）的取值范围约束
+  numberRange?: SettingsFieldNumberRange;
   // 字段官方文档相对路径段，会拼接为 `${CLAUDE_CODE_DOCS_BASE_URL}/${docsLocale}/${docPath}`
   docPath?: string;
   label: {
@@ -242,6 +251,25 @@ export const PROFILE_SETTINGS_FORM_REGISTRY: SettingsFieldDefinition[] = [
     placeholder: {
       zh: "0–1000000，留空使用默认",
       en: "0–1000000, empty for default",
+    },
+  },
+  {
+    key: "cleanupPeriodDays",
+    section: "behavior",
+    kind: "number",
+    numberRange: { min: 1, step: 1 },
+    docPath: "settings#available-settings",
+    label: {
+      zh: "会话历史保留天数",
+      en: "Session History Retention (days)",
+    },
+    placeholder: {
+      zh: "默认 30",
+      en: "Default 30",
+    },
+    description: {
+      zh: "会话记录、孤儿子代理 worktree、任务、shell 快照和备份的保留天数，最小 1；留空使用默认 30 天。",
+      en: "Days to retain sessions, orphaned subagent worktrees, tasks, shell snapshots, and backups. Minimum 1; leave empty for the default 30 days.",
     },
   },
   {

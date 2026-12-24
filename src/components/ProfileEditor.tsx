@@ -15,10 +15,12 @@ import {
   providerSlugFromId,
   readEnvString,
   readScopedSettingsWithEnv,
+  readTopLevelNumber,
   readTopLevelObject,
   replaceScopedSettingsWithEnv,
   setEnvString,
   setTopLevelBoolean,
+  setTopLevelNumber,
   setTopLevelObject,
   setTopLevelString,
 } from "./config-workspace-utils";
@@ -381,7 +383,18 @@ const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>(functi
     setSettings(normalized);
   }
 
-  function handleSimpleFieldChange(field: SettingsFieldDefinition, value: string | boolean) {
+  function handleSimpleFieldChange(
+    field: SettingsFieldDefinition,
+    value: string | boolean | number | null,
+  ) {
+    if (field.kind === "number") {
+      // 数值字段写入 JSON number；null（空输入）删除顶层键以回退默认值
+      applySettings(
+        setTopLevelNumber(settings, field.key, typeof value === "number" ? value : null),
+      );
+      return;
+    }
+
     if (field.kind === "checkbox" && field.key === "attribution") {
       applySettings(setAttributionDisabled(settings, value === true));
       return;
@@ -405,6 +418,19 @@ const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>(functi
   }
 
   function readBehaviorFieldState(field: SettingsFieldDefinition) {
+    // 数值字段（如 cleanupPeriodDays）：顶层 number 原值，未设置时回退默认值
+    if (field.kind === "number") {
+      const numeric = readTopLevelNumber(settings, field.key);
+      const value = numeric === null ? "" : String(numeric);
+      return {
+        mappedToEnv: false,
+        value,
+        providerDefault: "",
+        effectiveValue: value,
+        source: numeric === null ? ("unset" as const) : ("override" as const),
+      };
+    }
+
     if (field.envKey) {
       // 覆盖层只存差异:value 是用户的显式覆盖(可能为空),
       // providerDefault 是 provider 提供的继承默认,effectiveValue 是最终生效值。
@@ -442,6 +468,10 @@ const ProfileEditor = forwardRef<ProfileEditorHandle, ProfileEditorProps>(functi
   }
 
   function readSimpleFieldValue(field: SettingsFieldDefinition) {
+    if (field.kind === "number") {
+      const numeric = readTopLevelNumber(settings, field.key);
+      return numeric === null ? "" : String(numeric);
+    }
     if (field.envKey) {
       return readEnvString(settings, field.envKey) || field.defaultValue || "";
     }

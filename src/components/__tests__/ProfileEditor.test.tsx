@@ -2350,6 +2350,86 @@ describe("ProfileEditor", () => {
     });
   });
 
+  function getCleanupPeriodDaysInput(): HTMLElement {
+    return within(getSection("模型与行为")).getByLabelText("会话历史保留天数");
+  }
+
+  it("shows the cleanupPeriodDays input with the default placeholder when unset", () => {
+    renderEditor({
+      profile: { ...PROFILE_FIXTURE, settings: { env: { ANTHROPIC_AUTH_TOKEN: "token" } } },
+    });
+
+    const input = getCleanupPeriodDaysInput();
+    expect(input).toHaveValue("");
+    expect(input).toHaveAttribute("placeholder", "默认 30");
+  });
+
+  it("writes cleanupPeriodDays as a JSON number on save", async () => {
+    const onSave = vi.fn();
+    renderEditor({
+      onSave,
+      profile: { ...PROFILE_FIXTURE, settings: { env: { ANTHROPIC_AUTH_TOKEN: "token" } } },
+    });
+
+    fireEvent.change(getCleanupPeriodDaysInput(), { target: { value: "90" } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "保存" }));
+      await Promise.resolve();
+    });
+
+    const saved = onSave.mock.calls[0][0].settings.cleanupPeriodDays;
+    expect(saved).toBe(90);
+    expect(typeof saved).toBe("number");
+  });
+
+  it("deletes cleanupPeriodDays when the input is emptied", async () => {
+    const onSave = vi.fn();
+    renderEditor({
+      onSave,
+      profile: {
+        ...PROFILE_FIXTURE,
+        settings: { env: { ANTHROPIC_AUTH_TOKEN: "token" }, cleanupPeriodDays: 90 },
+      },
+    });
+
+    const input = getCleanupPeriodDaysInput();
+    expect(input).toHaveValue("90");
+    fireEvent.change(input, { target: { value: "" } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "保存" }));
+      await Promise.resolve();
+    });
+
+    expect(onSave.mock.calls[0][0].settings.cleanupPeriodDays).toBeUndefined();
+  });
+
+  it("shows an inline error for invalid cleanupPeriodDays and blocks saving", async () => {
+    const onSave = vi.fn();
+    renderEditor({
+      onSave,
+      profile: { ...PROFILE_FIXTURE, settings: { env: { ANTHROPIC_AUTH_TOKEN: "token" } } },
+    });
+
+    fireEvent.change(getCleanupPeriodDaysInput(), { target: { value: "0" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("请输入不小于 1 的整数");
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "保存" }));
+      await Promise.resolve();
+    });
+    expect(onSave).not.toHaveBeenCalled();
+
+    fireEvent.change(getCleanupPeriodDaysInput(), { target: { value: "abc" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("请输入不小于 1 的整数");
+
+    fireEvent.change(getCleanupPeriodDaysInput(), { target: { value: "30" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "保存" })).not.toBeDisabled();
+  });
+
   it("syncs structured env, permissions, sandbox, and hooks json editor into source json", async () => {
     renderEditor();
 

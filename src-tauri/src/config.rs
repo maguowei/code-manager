@@ -1398,6 +1398,20 @@ fn validate_value_against_schema(
         }
     }
 
+    // 数值边界约束（minimum / maximum）：仅对 JSON number 生效，类型不符由上面的 type 分支拦截
+    if let Some(number_value) = value.as_f64() {
+        if let Some(minimum) = schema.get("minimum").and_then(Value::as_f64) {
+            if number_value < minimum {
+                return Err(format!("{path} 不能小于最小值 {minimum}"));
+            }
+        }
+        if let Some(maximum) = schema.get("maximum").and_then(Value::as_f64) {
+            if number_value > maximum {
+                return Err(format!("{path} 不能大于最大值 {maximum}"));
+            }
+        }
+    }
+
     if let Some(min_length) = schema.get("minLength").and_then(Value::as_u64) {
         if let Some(string_value) = value.as_str() {
             if string_value.chars().count() < min_length as usize {
@@ -3932,6 +3946,64 @@ mod tests {
         }))
         .unwrap_err();
         assert!(error.contains("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"));
+    }
+
+    #[test]
+    fn validate_settings_document_accepts_cleanup_period_days() {
+        for days in [1, 30, 60] {
+            let settings = serde_json::json!({
+                "cleanupPeriodDays": days
+            });
+            assert!(validate_settings_document(&settings).is_ok());
+        }
+    }
+
+    #[test]
+    fn validate_settings_document_rejects_invalid_cleanup_period_days() {
+        let error = validate_settings_document(&serde_json::json!({
+            "cleanupPeriodDays": 0
+        }))
+        .unwrap_err();
+        assert!(error.contains("settings.cleanupPeriodDays"));
+        assert!(error.contains("最小值 1"));
+
+        let error = validate_settings_document(&serde_json::json!({
+            "cleanupPeriodDays": "30"
+        }))
+        .unwrap_err();
+        assert!(error.contains("settings.cleanupPeriodDays"));
+
+        let error = validate_settings_document(&serde_json::json!({
+            "cleanupPeriodDays": 1.5
+        }))
+        .unwrap_err();
+        assert!(error.contains("settings.cleanupPeriodDays"));
+    }
+
+    #[test]
+    fn validate_settings_document_enforces_numeric_bounds() {
+        assert!(validate_settings_document(&serde_json::json!({
+            "feedbackSurveyRate": 0.5
+        }))
+        .is_ok());
+
+        let error = validate_settings_document(&serde_json::json!({
+            "feedbackSurveyRate": 1.5
+        }))
+        .unwrap_err();
+        assert!(error.contains("settings.feedbackSurveyRate"));
+        assert!(error.contains("最大值 1"));
+
+        let error = validate_settings_document(&serde_json::json!({
+            "statusLine": {
+                "type": "command",
+                "command": "~/.claude/statusline.sh",
+                "refreshInterval": 0
+            }
+        }))
+        .unwrap_err();
+        assert!(error.contains("settings.statusLine.refreshInterval"));
+        assert!(error.contains("最小值 1"));
     }
 
     #[test]

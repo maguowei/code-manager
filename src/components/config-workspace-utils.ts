@@ -43,6 +43,25 @@ export function setTopLevelBoolean(
   return next;
 }
 
+export function setTopLevelNumber(
+  settings: Record<string, unknown>,
+  key: string,
+  value: number | null,
+): Record<string, unknown> {
+  const next = cloneSettings(settings);
+  if (value === null) {
+    delete next[key];
+  } else {
+    next[key] = value;
+  }
+  return next;
+}
+
+export function readTopLevelNumber(settings: Record<string, unknown>, key: string): number | null {
+  const value = settings[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 export function setTopLevelObject(
   settings: Record<string, unknown>,
   key: string,

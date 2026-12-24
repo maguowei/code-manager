@@ -12,6 +12,7 @@ import {
   readEnvString,
   readMappedString,
   readScopedSettingsWithEnv,
+  readTopLevelNumber,
   replaceScopedSettingsWithEnv,
   resolveProfileEffectiveEffort,
   resolveProfileEffectiveModel,
@@ -19,6 +20,7 @@ import {
   setEnvString,
   setMappedString,
   setTopLevelBoolean,
+  setTopLevelNumber,
   setTopLevelObject,
   setTopLevelString,
   truncateModelTestErrorMessage,
@@ -355,6 +357,22 @@ describe("config-workspace-utils settings mutators", () => {
   it("sets a top-level boolean only when enabled, deleting otherwise", () => {
     expect(setTopLevelBoolean({}, "flag", true)).toEqual({ flag: true });
     expect(setTopLevelBoolean({ flag: true }, "flag", false)).toEqual({});
+  });
+
+  it("sets a top-level number as JSON number and deletes on null", () => {
+    expect(setTopLevelNumber({}, "cleanupPeriodDays", 30)).toEqual({ cleanupPeriodDays: 30 });
+    expect(typeof setTopLevelNumber({}, "cleanupPeriodDays", 30).cleanupPeriodDays).toBe("number");
+    expect(setTopLevelNumber({ cleanupPeriodDays: 30 }, "cleanupPeriodDays", null)).toEqual({});
+    expect(setTopLevelNumber({ cleanupPeriodDays: 0 }, "cleanupPeriodDays", 1)).toEqual({
+      cleanupPeriodDays: 1,
+    });
+  });
+
+  it("reads a top-level number only when it is a finite number", () => {
+    expect(readTopLevelNumber({ cleanupPeriodDays: 30 }, "cleanupPeriodDays")).toBe(30);
+    expect(readTopLevelNumber({ cleanupPeriodDays: "30" }, "cleanupPeriodDays")).toBeNull();
+    expect(readTopLevelNumber({}, "cleanupPeriodDays")).toBeNull();
+    expect(readTopLevelNumber({ cleanupPeriodDays: Number.NaN }, "cleanupPeriodDays")).toBeNull();
   });
 
   it("stores a top-level object only when it has keys", () => {

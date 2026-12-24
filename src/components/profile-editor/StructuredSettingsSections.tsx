@@ -18,6 +18,7 @@ import {
 } from "../ui/select";
 import AutoCompactWindowField from "./AutoCompactWindowField";
 import BehaviorFieldHeader from "./BehaviorFieldHeader";
+import CleanupPeriodDaysField from "./CleanupPeriodDaysField";
 import DocumentEditorSection from "./DocumentEditorSection";
 import EffortLevelField from "./EffortLevelField";
 import EnabledPluginsEditor from "./EnabledPluginsEditor";
@@ -130,7 +131,10 @@ interface StructuredSettingsSectionsProps {
     value: string,
     mappedToEnv: boolean,
   ) => void;
-  onSimpleFieldChange: (field: SettingsFieldDefinition, value: string | boolean) => void;
+  onSimpleFieldChange: (
+    field: SettingsFieldDefinition,
+    value: string | boolean | number | null,
+  ) => void;
   onStructuredObjectChange: (key: StructuredObjectKey, value: Record<string, unknown>) => void;
   sectionState: StructuredSettingsSectionState;
   documentJsonEditor: SectionJsonEditorState;
@@ -377,6 +381,46 @@ function StructuredSettingsSections({
                 {row.map((field) => {
                   const label = field.label[language];
                   const fieldState = readBehaviorFieldState(field);
+                  // 会话历史保留天数：数值输入 + 正整数校验，写入顶层 cleanupPeriodDays
+                  if (field.kind === "number") {
+                    const numericValue =
+                      fieldState.effectiveValue === "" ? null : Number(fieldState.effectiveValue);
+                    return (
+                      <div key={field.key} className="grid gap-2" data-slot="settings-field">
+                        <BehaviorFieldHeader
+                          label={label}
+                          inputId={`${scope}-field-${field.key}`}
+                          helperKey={getFieldHelperKey(field)}
+                          docsHref={
+                            field.docPath
+                              ? `${CLAUDE_CODE_DOCS_BASE_URL}/${docsLocale}/${field.docPath}`
+                              : undefined
+                          }
+                          docsAriaLabel={t("profileEditor.docs.openFieldAriaLabel").replace(
+                            "{label}",
+                            label,
+                          )}
+                          provenance={renderFieldProvenance(field, fieldState)}
+                        />
+                        <CleanupPeriodDaysField
+                          id={`${scope}-field-${field.key}`}
+                          ariaLabel={label}
+                          placeholder={field.placeholder ? field.placeholder[language] : ""}
+                          value={
+                            numericValue !== null && Number.isFinite(numericValue)
+                              ? numericValue
+                              : null
+                          }
+                          min={field.numberRange?.min}
+                          max={field.numberRange?.max}
+                          onChange={(next) => onSimpleFieldChange(field, next)}
+                          onValidationErrorChange={(message) =>
+                            sectionState.setSectionError("behavior", message)
+                          }
+                        />
+                      </div>
+                    );
+                  }
                   // 自动压缩窗口用滑块 + 数字输入双控件,独占整行
                   if (field.key === "autoCompactWindow") {
                     return (
